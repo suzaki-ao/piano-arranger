@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#070b14" />
   <link id="faviconLink" rel="icon" type="image/png" />
   <link id="appleTouchIconLink" rel="apple-touch-icon" />
-  <title>ピアノアレンジャー</title>
+  <title>ピアノアレンジャー | OSS Grand Piano & 56 Arrangements</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -384,8 +384,21 @@
 
         <div class="space-y-2.5 text-xs">
           <div>
-            <div class="flex justify-between mb-0.5"><span class="text-slate-300">テンポ倍率</span><span id="tempoVal" class="font-mono text-amber-300">1.00x</span></div>
-            <input id="tempoSlider" type="range" min="0.4" max="2.0" step="0.05" value="1.0" class="w-full accent-amber-500" />
+            <div class="flex justify-between items-center gap-2 mb-0.5">
+              <span class="text-slate-300">テンポ倍率（上限なし）</span>
+              <div class="flex items-center gap-1">
+                <span id="tempoVal" class="font-mono text-amber-300">1.00x</span>
+                <input id="tempoDirectInput" type="number" min="0.05" step="0.25" value="1.00" aria-label="テンポ倍率を直接入力" class="w-20 bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-amber-300 text-right" />
+              </div>
+            </div>
+            <input id="tempoSlider" type="range" min="0.1" max="50" step="0.05" value="1.0" class="w-full accent-amber-500" />
+            <div class="flex items-center gap-1 mt-1">
+              <button type="button" data-tempo-quick="1.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">1x</button>
+              <button type="button" data-tempo-quick="2.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">2x</button>
+              <button type="button" data-tempo-quick="5.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">5x</button>
+              <button type="button" data-tempo-quick="10.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">10x</button>
+              <button type="button" data-tempo-quick="25.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">25x</button>
+            </div>
           </div>
           <div>
             <div class="flex justify-between mb-0.5"><span class="text-slate-300">移調 (トランスポーズ)</span><span id="transposeVal" class="font-mono text-amber-300">0</span></div>
@@ -556,7 +569,7 @@
         'aiSortMedleyBtn', 'regenMedleyMoodBtn', 'autoPresetAllMedleyBtn',
         'medleyListContainer', 'medleyInterludeSecInput', 'medleyInterludeList', 'medleyScheduleSummary',
         'autoAdaptParamsBtn', 'resetParamsBtn',
-        'tempoSlider', 'tempoVal', 'transposeSlider', 'transposeVal',
+        'tempoSlider', 'tempoVal', 'tempoDirectInput', 'transposeSlider', 'transposeVal',
         'velocitySlider', 'velocityVal', 'lengthSlider', 'lengthVal',
         'humanizeSlider', 'humanizeVal', 'bassBoostSlider', 'bassBoostVal',
         'sparkleSlider', 'sparkleVal', 'reverbSlider', 'reverbVal',
@@ -825,8 +838,11 @@
     }
 
     function getParams() {
+      const directVal = parseFloat(el.tempoDirectInput?.value);
+      const sliderVal = parseFloat(el.tempoSlider?.value);
+      const rawTempo = Number.isFinite(directVal) && directVal > 0 ? directVal : (sliderVal || 1.0);
       return {
-        tempo: parseFloat(el.tempoSlider?.value ?? 1.0) || 1.0,
+        tempo: Math.max(0.05, rawTempo),
         transpose: parseInt(el.transposeSlider?.value ?? 0, 10) || 0,
         velocityScale: parseFloat(el.velocitySlider?.value ?? 1.0) || 1.0,
         lengthScale: parseFloat(el.lengthSlider?.value ?? 1.0) || 1.0,
@@ -843,7 +859,7 @@
       const preset = presetId || state.activePreset;
       const src = notesList || [];
       const out = [];
-      const effTempo = Math.max(0.25, p.tempo * (tempoMultiplier || 1.0));
+      const effTempo = Math.max(0.05, p.tempo * (tempoMultiplier || 1.0));
 
       const pushNote = (midi, time, duration, velocity) => {
         const m = Math.max(MIN_MIDI, Math.min(MAX_MIDI, Math.round(midi)));
@@ -1189,7 +1205,7 @@
         });
         merged.sort((a, b) => a.time - b.time);
       } else {
-        const smooth = Boolean(el.medleySmoothToggle ? el.medleySmoothToggle.checked : true);
+        const smooth = Boolean(el.medleySmoothToggle ? el.medleySmoothToggle.checked : false);
         const bridge = Boolean(el.medleyBridgeToggle ? el.medleyBridgeToggle.checked : true);
         const timeFitOn = Boolean(el.medleyTimeFitToggle ? el.medleyTimeFitToggle.checked : false);
         const targetSec = Math.max(10, Math.min(1200, parseFloat(el.medleyTargetSecondsInput?.value) || 60));
@@ -1203,54 +1219,146 @@
           }));
           let minT = Infinity;
           let maxEnd = 0;
+          let rawMaxEnd = 0;
           scaledNotes.forEach(n => {
             if (n.time < minT) minT = n.time;
             if (n.time + n.duration > maxEnd) maxEnd = n.time + n.duration;
+            if (n.time > rawMaxEnd) rawMaxEnd = n.time;
           });
           if (!Number.isFinite(minT)) minT = 0;
-          const fullDur = Math.max(0.5, maxEnd - minT);
+          const trueEndTime = Math.max(maxEnd, rawMaxEnd + 0.08);
+          const fullDur = Math.max(0.5, trueEndTime - minT);
           if (!tr.recommendedPresetId) {
             tr.recommendedPresetId = recommendPresetForTrack(tr, idx, state.moodSeed);
           }
-          return { tr, scaledNotes, minT, fullDur };
+          return { tr, scaledNotes, minT, trueEndTime, fullDur };
         });
 
         const totalFullDur = trackMeta.reduce((s, m) => s + m.fullDur, 0);
         const baseGap = Math.max(0.2, Math.min(5.0, state.interludeDurationSec || 0.7));
         const bridgeCount = Math.max(0, trackMeta.length - 1);
-
-        let slotDurs = trackMeta.map(m => m.fullDur);
+        const minTrackPlaySec = 3.2;
         let effectiveGap = baseGap;
+        let slotDurs = trackMeta.map(m => m.fullDur);
+
+        // 音楽的（フレーズ終止・休符・拍感・音価の長さ）に最も自然な切り替えポイントを探索
+        const findMusicalChangePoint = (notesArr, desiredT, minTBound, maxTBound, mode = 'end') => {
+          if (!Array.isArray(notesArr) || notesArr.length === 0) return desiredT;
+          const lo = Math.min(minTBound, maxTBound);
+          const hi = Math.max(minTBound, maxTBound);
+          if (hi - lo < 0.05) return Math.max(lo, Math.min(hi, desiredT));
+
+          let bestT = Math.max(lo, Math.min(hi, desiredT));
+          let bestScore = -Infinity;
+
+          for (let i = 0; i < notesArr.length; i++) {
+            const n = notesArr[i];
+            const candidate = mode === 'start' ? n.time : (n.time + n.duration);
+            if (candidate < lo || candidate > hi) continue;
+
+            const nextN = notesArr[i + 1];
+            const prevN = notesArr[i - 1];
+            const gapAfter = nextN ? Math.max(0, nextN.time - (n.time + n.duration)) : 0.6;
+            const prevDur = n.duration || 0.25;
+            const distPenalty = Math.abs(candidate - desiredT) * 1.4;
+
+            let score = -distPenalty;
+            if (mode === 'end') {
+              score += Math.min(1.5, gapAfter * 2.2);
+              score += Math.min(1.0, prevDur * 1.1);
+            } else {
+              const gapBefore = prevN ? Math.max(0, n.time - (prevN.time + prevN.duration)) : 0.5;
+              score += Math.min(1.5, gapBefore * 2.0);
+              const beatMod = Math.abs(((n.time % 0.5) + 0.5) % 0.5);
+              score += (0.25 - Math.min(0.25, beatMod)) * 1.2;
+            }
+
+            if (score > bestScore) {
+              bestScore = score;
+              bestT = candidate;
+            }
+          }
+          return bestT;
+        };
 
         if (timeFitOn) {
-          const gapBudget = Math.min(baseGap * bridgeCount, Math.max(0, targetSec * 0.25));
+          const lastIdx = trackMeta.length - 1;
+          const lastFullDur = trackMeta[lastIdx].fullDur;
+          const gapBudget = Math.min(baseGap * bridgeCount, Math.max(0, targetSec * 0.2));
           effectiveGap = bridgeCount > 0 ? gapBudget / bridgeCount : 0;
-          const availTrackTime = Math.max(trackMeta.length * 1.2, targetSec - effectiveGap * bridgeCount);
-          const ratio = availTrackTime / Math.max(0.5, totalFullDur);
-          slotDurs = trackMeta.map(m => Math.max(1.0, m.fullDur * ratio));
+
+          // 最後の曲は後半から入っても必ず「その曲の最後まで（trueEndTime）」弾き切る
+          if (trackMeta.length === 1) {
+            const desiredLastDur = Math.min(lastFullDur, Math.max(minTrackPlaySec, targetSec));
+            slotDurs = [desiredLastDur];
+          } else {
+            const desiredLastDur = Math.min(lastFullDur, Math.max(minTrackPlaySec, targetSec * 0.34));
+            const availBeforeLast = Math.max(trackMeta.length * minTrackPlaySec, targetSec - desiredLastDur - effectiveGap * bridgeCount);
+            const nonLastTotal = Math.max(0.5, totalFullDur - lastFullDur);
+            const ratio = availBeforeLast / nonLastTotal;
+            slotDurs = trackMeta.map((m, i) => {
+              if (i === lastIdx) return desiredLastDur;
+              return Math.max(Math.min(m.fullDur, minTrackPlaySec), m.fullDur * ratio);
+            });
+          }
+        } else {
+          // 目標秒数指定なしでも「すぐに切り替わりすぎる」のを防ぐ最低演奏秒数を確保
+          slotDurs = trackMeta.map(m => Math.min(m.fullDur, Math.max(m.fullDur, minTrackPlaySec)));
         }
 
         let cursor = 0;
         let bridgeCounter = 0;
 
         trackMeta.forEach((meta, idx) => {
-          const { tr, scaledNotes, minT, fullDur } = meta;
+          const { tr, scaledNotes, minT, trueEndTime, fullDur } = meta;
           const isFirstTrack = idx === 0;
           const isLastTrack = idx === trackMeta.length - 1;
-          const slotDur = slotDurs[idx];
-          const segStartSec = cursor;
-          const actualPlayDur = Math.max(0.6, slotDur);
-          const segEndSec = segStartSec + actualPlayDur;
 
           let cutStart = minT;
-          if (timeFitOn && fullDur > actualPlayDur + 0.5) {
-            const maxOffset = Math.max(0, fullDur - actualPlayDur);
-            const cutRatio = ((idx * 0.27 + state.moodSeed * 0.19) % 0.65);
-            cutStart = minT + maxOffset * cutRatio;
-          }
-          const cutEnd = cutStart + actualPlayDur;
+          let cutEnd = trueEndTime;
+          let actualPlayDur = Math.max(minTrackPlaySec, Math.min(fullDur, slotDurs[idx]));
 
-          const windowNotes = scaledNotes.filter(n => n.time >= cutStart && n.time < cutEnd);
+          if (isLastTrack) {
+            // 最後の曲は必ず「曲の一番最後（trueEndTime）」まで鳴らし切る
+            cutEnd = trueEndTime;
+            if (fullDur > actualPlayDur + 1.0) {
+              // 曲の後半（クライマックス／終盤手前）から自然なフレーズ頭で入る
+              const maxLateStart = Math.max(minT, trueEndTime - actualPlayDur);
+              const preferredLateStart = minT + fullDur * 0.55;
+              const desiredStart = Math.min(maxLateStart, Math.max(minT, preferredLateStart));
+              const searchStart = Math.max(minT, desiredStart - 2.5);
+              const searchEnd = Math.min(maxLateStart, desiredStart + 2.5);
+              cutStart = searchEnd > searchStart
+                ? findMusicalChangePoint(scaledNotes, desiredStart, searchStart, searchEnd, 'start')
+                : desiredStart;
+            } else {
+              cutStart = minT;
+            }
+            actualPlayDur = Math.max(0.8, cutEnd - cutStart);
+          } else {
+            // 途中曲もすぐに切り替わらないよう最低尺を確保し、自然なフレーズ境界で切り替え
+            actualPlayDur = Math.max(Math.min(fullDur, minTrackPlaySec), slotDurs[idx]);
+            if (timeFitOn && fullDur > actualPlayDur + 0.5) {
+              const maxOffset = Math.max(0, fullDur - actualPlayDur);
+              const cutRatio = ((idx * 0.27 + state.moodSeed * 0.19) % 0.65);
+              const rawCutStart = minT + maxOffset * cutRatio;
+              cutStart = findMusicalChangePoint(scaledNotes, rawCutStart, minT, minT + maxOffset, 'start');
+            }
+            cutEnd = Math.min(trueEndTime, cutStart + actualPlayDur);
+            const searchFloor = Math.max(cutStart + Math.min(2.0, actualPlayDur * 0.6), cutEnd - 1.4);
+            const searchCeil = Math.min(trueEndTime, cutEnd + 1.4);
+            if (searchCeil > searchFloor) {
+              cutEnd = findMusicalChangePoint(scaledNotes, cutEnd, searchFloor, searchCeil, 'end');
+            }
+            actualPlayDur = Math.max(0.8, cutEnd - cutStart);
+          }
+
+          const segStartSec = cursor;
+          const segEndSec = segStartSec + actualPlayDur;
+
+          const windowNotes = isLastTrack
+            ? scaledNotes.filter(n => n.time >= cutStart)
+            : scaledNotes.filter(n => n.time >= cutStart && n.time < cutEnd);
           const groupMap = new Map();
           windowNotes.forEach(n => {
             const localT = Math.max(0, n.time - cutStart);
@@ -1262,41 +1370,49 @@
           });
           const chordGroups = Array.from(groupMap.values()).sort((a, b) => a.localT - b.localT);
 
-          const fadeInSpan = Math.min(0.9, actualPlayDur * 0.2);
-          const fadeOutSpan = Math.min(1.1, actualPlayDur * 0.25);
+          // フェードなしでも自然に聞こえるよう、音量を削るフェードではなく休符・フレーズ境界・自然な余韻でつなぐ
+          const fadeInSpan = smooth ? Math.min(0.45, actualPlayDur * 0.08) : 0;
+          const fadeOutSpan = smooth ? Math.min(0.55, actualPlayDur * 0.10) : 0;
           const segSourceNotes = [];
+          let lastNoteEndAbs = segEndSec;
 
           chordGroups.forEach(group => {
             const localT = group.localT;
             let velFactor = 1.0;
 
             if (smooth) {
-              if (localT < fadeInSpan) {
+              if (!isFirstTrack && localT < fadeInSpan) {
                 const r = Math.max(0, Math.min(1, localT / Math.max(0.01, fadeInSpan)));
-                const easedIn = Math.sin(r * Math.PI * 0.5);
-                velFactor *= (isFirstTrack ? 0.65 : 0.35) + (isFirstTrack ? 0.35 : 0.65) * easedIn;
+                velFactor *= 0.85 + 0.15 * Math.sin(r * Math.PI * 0.5);
               }
               const remain = actualPlayDur - localT;
-              if (remain < fadeOutSpan) {
+              if (!isLastTrack && remain < fadeOutSpan) {
                 const r = Math.max(0, Math.min(1, remain / Math.max(0.01, fadeOutSpan)));
-                const easedOut = Math.pow(r, isLastTrack ? 1.8 : 1.4);
-                velFactor *= (isLastTrack ? 0.12 : 0.24) + (isLastTrack ? 0.88 : 0.76) * easedOut;
+                velFactor *= 0.82 + 0.18 * r;
               }
             }
 
             group.notes.forEach(n => {
-              const remainingInSlot = Math.max(0.08, actualPlayDur - localT + (isLastTrack ? 0.55 : 0.22));
+              // 最後の曲は曲末の音を途中で切らず最後までしっかり鳴らし切る
+              const remainingInSlot = isLastTrack
+                ? Math.max(0.08, n.duration + 0.35)
+                : Math.max(0.08, actualPlayDur - localT + 0.25);
               const absTime = segStartSec + localT;
-              const clampedDur = Math.min(n.duration * (isLastTrack && actualPlayDur - localT < fadeOutSpan ? 1.2 : 1.0), remainingInSlot);
-              const clampedVel = Math.max(0.08, Math.min(1, (n.velocity ?? 0.8) * velFactor));
+              const clampedDur = isLastTrack
+                ? Math.max(0.08, n.duration)
+                : Math.min(n.duration, remainingInSlot);
+              const clampedVel = Math.max(0.15, Math.min(1, (n.velocity ?? 0.8) * velFactor));
+              if (absTime + clampedDur > lastNoteEndAbs) {
+                lastNoteEndAbs = absTime + clampedDur;
+              }
 
               segSourceNotes.push({
                 midi: n.midi,
                 time: n.time,
-                duration: Math.min(n.duration, Math.max(0.06, cutEnd - n.time)),
+                duration: Math.max(0.06, n.duration),
                 velocity: clampedVel,
                 mappedStart: absTime,
-                mappedEnd: segEndSec,
+                mappedEnd: isLastTrack ? Math.max(segEndSec, absTime + clampedDur) : segEndSec,
               });
 
               merged.push({
@@ -1308,18 +1424,20 @@
             });
           });
 
+          const finalSegEndSec = isLastTrack ? Math.max(segEndSec, lastNoteEndAbs) : segEndSec;
+
           if (isLastTrack) {
             const lastRoot = estimateTrackTonic(tr.notes);
-            const cadenceStart = Math.max(segStartSec, segEndSec - Math.min(1.1, actualPlayDur * 0.35));
+            const cadenceStart = Math.max(segStartSec, finalSegEndSec - Math.min(1.25, actualPlayDur * 0.38));
             const cadenceNotes = [
-              { midi: Math.max(MIN_MIDI, lastRoot - 12), time: cadenceStart, duration: 1.15, velocity: 0.32 },
-              { midi: lastRoot, time: cadenceStart + 0.12, duration: 1.05, velocity: 0.36 },
-              { midi: Math.min(MAX_MIDI, lastRoot + 7), time: cadenceStart + 0.24, duration: 0.95, velocity: 0.30 },
+              { midi: Math.max(MIN_MIDI, lastRoot - 12), time: cadenceStart, duration: 1.35, velocity: 0.30 },
+              { midi: lastRoot, time: cadenceStart + 0.14, duration: 1.25, velocity: 0.35 },
+              { midi: Math.min(MAX_MIDI, lastRoot + 4), time: cadenceStart + 0.26, duration: 1.15, velocity: 0.28 },
+              { midi: Math.min(MAX_MIDI, lastRoot + 7), time: cadenceStart + 0.38, duration: 1.10, velocity: 0.26 },
             ];
             cadenceNotes.forEach(cn => {
-              if (cn.time < segEndSec) {
-                const durLimit = Math.max(0.15, Math.min(cn.duration, (timeFitOn ? targetSec : segEndSec + 0.8) - cn.time));
-                merged.push({ ...cn, duration: durLimit });
+              if (cn.time <= finalSegEndSec + 0.2) {
+                merged.push({ ...cn, duration: Math.max(0.15, cn.duration) });
               }
             });
           }
@@ -1330,21 +1448,22 @@
             presetId: tr.recommendedPresetId || state.activePresetId,
             customTempoScale: tr.customTempoScale || 1.0,
             startSec: segStartSec,
-            endSec: segEndSec,
+            endSec: finalSegEndSec,
             cutStart,
             cutEnd,
             sourceNotes: segSourceNotes.map(sn => ({
               midi: sn.midi,
               time: sn.mappedStart,
-              duration: Math.min(sn.duration, Math.max(0.06, sn.mappedEnd - sn.mappedStart)),
+              duration: Math.max(0.06, sn.duration),
               velocity: sn.velocity,
             })),
           });
 
-          cursor = segEndSec;
-
-          if (idx < activeTracks.length - 1) {
-            const nextTr = activeTracks[idx + 1];
+          cursor = finalSegEndSec;
+          if (!isLastTrack) {
+            const nextMeta = trackMeta[idx + 1];
+            const nextTr = nextMeta.tr;
+            const prevRoot = estimateTrackTonic(tr.notes);
             const nextRoot = estimateTrackTonic(nextTr.notes);
             const bridgeStart = cursor;
             const bridgeEnd = cursor + effectiveGap;
@@ -1353,35 +1472,39 @@
             const styleId = state.interludeStyles[bIdx] || 'resolve_arp';
 
             if (bridge && effectiveGap >= 0.16) {
+              // フェードに頼らず、フレーズ終止後の自然な間（間奏）で次曲の主音へ滑らかに導く
+              const prevPivot = Math.max(MIN_MIDI, Math.min(MAX_MIDI, prevRoot));
               let steps = [];
               if (styleId === 'sparkle_gliss') {
                 steps = [
-                  { m: nextRoot + 7, ratio: 0.12, vel: 0.26, dur: 0.28 },
-                  { m: nextRoot + 12, ratio: 0.34, vel: 0.30, dur: 0.28 },
-                  { m: nextRoot + 16, ratio: 0.56, vel: 0.34, dur: 0.30 },
-                  { m: nextRoot + 19, ratio: 0.78, vel: 0.32, dur: 0.36 },
+                  { m: prevPivot + 7, ratio: 0.10, vel: 0.34, dur: 0.28 },
+                  { m: nextRoot + 7, ratio: 0.34, vel: 0.38, dur: 0.30 },
+                  { m: nextRoot + 12, ratio: 0.58, vel: 0.42, dur: 0.32 },
+                  { m: nextRoot + 16, ratio: 0.80, vel: 0.45, dur: 0.38 },
                 ];
               } else if (styleId === 'bass_octave') {
                 steps = [
-                  { m: nextRoot - 17, ratio: 0.12, vel: 0.36, dur: 0.45 },
-                  { m: nextRoot - 12, ratio: 0.45, vel: 0.40, dur: 0.52 },
-                  { m: nextRoot - 5, ratio: 0.75, vel: 0.34, dur: 0.36 },
+                  { m: prevPivot - 12, ratio: 0.12, vel: 0.42, dur: 0.45 },
+                  { m: nextRoot - 17, ratio: 0.42, vel: 0.45, dur: 0.48 },
+                  { m: nextRoot - 12, ratio: 0.72, vel: 0.48, dur: 0.56 },
                 ];
               } else if (styleId === 'waltz_lilting') {
                 steps = [
-                  { m: nextRoot - 5, ratio: 0.10, vel: 0.30, dur: 0.32 },
-                  { m: nextRoot + 4, ratio: 0.42, vel: 0.28, dur: 0.28 },
-                  { m: nextRoot + 7, ratio: 0.72, vel: 0.32, dur: 0.34 },
+                  { m: nextRoot - 5, ratio: 0.12, vel: 0.38, dur: 0.34 },
+                  { m: nextRoot + 4, ratio: 0.42, vel: 0.38, dur: 0.32 },
+                  { m: nextRoot + 7, ratio: 0.70, vel: 0.42, dur: 0.38 },
                 ];
               } else if (styleId === 'soft_linger') {
                 steps = [
-                  { m: nextRoot, ratio: 0.20, vel: 0.24, dur: Math.min(0.75, effectiveGap * 0.75) },
+                  { m: prevPivot, ratio: 0.14, vel: 0.32, dur: Math.min(0.65, effectiveGap * 0.55) },
+                  { m: nextRoot, ratio: 0.54, vel: 0.36, dur: Math.min(0.75, effectiveGap * 0.65) },
                 ];
               } else {
                 steps = [
-                  { m: nextRoot - 5, ratio: 0.08, vel: 0.28, dur: 0.38 },
-                  { m: nextRoot - 2, ratio: 0.36, vel: 0.32, dur: 0.38 },
-                  { m: nextRoot, ratio: 0.65, vel: 0.36, dur: 0.45 },
+                  { m: prevPivot, ratio: 0.08, vel: 0.35, dur: 0.34 },
+                  { m: nextRoot - 5, ratio: 0.34, vel: 0.40, dur: 0.40 },
+                  { m: nextRoot - 1, ratio: 0.58, vel: 0.42, dur: 0.38 },
+                  { m: nextRoot, ratio: 0.80, vel: 0.46, dur: 0.50 },
                 ];
               }
 
@@ -1392,7 +1515,7 @@
                   const bNote = {
                     midi: clamped,
                     time: bt,
-                    duration: Math.min(st.dur || 0.42, Math.max(0.08, bridgeEnd - bt + 0.14)),
+                    duration: Math.min(st.dur || 0.42, Math.max(0.08, bridgeEnd - bt + 0.18)),
                     velocity: st.vel,
                   };
                   bridgeNotes.push(bNote);
@@ -1415,18 +1538,11 @@
           }
         });
 
+        // 最後の曲はその曲の一番最後まで鳴らし切るため、最終トラック終端以降もカットしない
         if (timeFitOn && merged.length > 0) {
-          merged = merged
-            .filter(n => n.time < targetSec)
-            .map(n => {
-              const distToEnd = targetSec - n.time;
-              const endSoften = distToEnd < 1.0 ? Math.max(0.2, distToEnd) : 1.0;
-              return {
-                ...n,
-                duration: Math.max(0.06, Math.min(n.duration * (distToEnd < 0.8 ? 1.15 : 1.0), distToEnd + 0.15)),
-                velocity: Math.max(0.06, n.velocity * endSoften),
-              };
-            });
+          const lastTrackSeg = [...state.medleySegments].reverse().find(s => s.kind === 'track');
+          const fullEndingCap = lastTrackSeg ? (lastTrackSeg.endSec + 2.0) : targetSec;
+          merged = merged.filter(n => n.time <= fullEndingCap);
         }
         merged.sort((a, b) => a.time - b.time);
       }
@@ -1471,8 +1587,11 @@
         const dur = Math.max(1, f.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0));
         const density = f.notes.length / dur;
         const segInfo = trackSegMap.get(f.name);
+        const segPlaySec = (!f.excluded && segInfo)
+          ? Math.max(0, (segInfo.endSec || 0) - (segInfo.startSec || 0))
+          : 0;
         const rangeText = (!f.excluded && segInfo)
-          ? `${formatPreciseTime(segInfo.startSec)} 〜 ${formatPreciseTime(segInfo.endSec)}（曲内 ${formatPreciseTime(segInfo.cutStart || 0)}〜）`
+          ? `${formatPreciseTime(segInfo.startSec)} 〜 ${formatPreciseTime(segInfo.endSec)}（演奏時間 ${segPlaySec.toFixed(1)}秒 / 曲内 ${formatPreciseTime(segInfo.cutStart || 0)}〜）`
           : (f.excluded ? '除外中' : '待機中');
 
         let warningHtml = '';
@@ -1544,9 +1663,10 @@
       if (el.medleyScheduleSummary) {
         const trackSegs = (state.medleySegments || []).filter(s => s.kind === 'track');
         if (trackSegs.length > 0 && state.combineMode === 'concat') {
-          const items = trackSegs.map((s, i) =>
-            `#${i + 1} ${s.trackName}: ${formatPreciseTime(s.startSec)}〜${formatPreciseTime(s.endSec)}`
-          );
+          const items = trackSegs.map((s, i) => {
+            const pSec = Math.max(0, (s.endSec || 0) - (s.startSec || 0));
+            return `#${i + 1} ${s.trackName}: ${formatPreciseTime(s.startSec)}〜${formatPreciseTime(s.endSec)}（${pSec.toFixed(1)}秒）`;
+          });
           el.medleyScheduleSummary.textContent = `演奏区間（ラスト余韻込み総尺 ${formatPreciseTime(state.totalDuration)}）: ` + items.join(' / ');
         } else {
           el.medleyScheduleSummary.textContent = `総尺 ${formatPreciseTime(state.totalDuration)}（${active.length}曲）`;
@@ -1921,7 +2041,6 @@
       });
 
       const sliders = [
-        ['tempoSlider', 'tempoVal', v => `${parseFloat(v).toFixed(2)}x`],
         ['transposeSlider', 'transposeVal', v => `${v > 0 ? '+' : ''}${v}`],
         ['velocitySlider', 'velocityVal', v => `${Math.round(v * 100)}%`],
         ['lengthSlider', 'lengthVal', v => `${parseFloat(v).toFixed(2)}x`],
@@ -1929,6 +2048,41 @@
         ['bassBoostSlider', 'bassBoostVal', v => `${v}%`],
         ['sparkleSlider', 'sparkleVal', v => `${v}%`],
       ];
+      const syncTempoControls = (val) => {
+        const safeVal = Math.max(0.05, parseFloat(val) || 1.0);
+        if (el.tempoSlider) {
+          if (safeVal > parseFloat(el.tempoSlider.max || 50)) {
+            el.tempoSlider.max = String(Math.ceil(safeVal * 1.5));
+          }
+          el.tempoSlider.value = String(safeVal);
+        }
+        if (el.tempoDirectInput) {
+          el.tempoDirectInput.value = String(safeVal);
+        }
+        if (el.tempoVal) {
+          el.tempoVal.textContent = `${safeVal.toFixed(2)}x`;
+        }
+      };
+      el.tempoSlider.addEventListener('input', e => {
+        syncTempoControls(e.target.value);
+        applyArrangement();
+      });
+      el.tempoDirectInput?.addEventListener('input', e => {
+        const parsed = parseFloat(e.target.value);
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        syncTempoControls(parsed);
+        applyArrangement();
+      });
+      document.querySelectorAll('button[data-tempo-quick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTempo = parseFloat(btn.dataset.tempoQuick);
+          if (!Number.isFinite(targetTempo) || targetTempo <= 0) return;
+          syncTempoControls(targetTempo);
+          applyArrangement();
+          showToast(`テンポ倍率を ${targetTempo.toFixed(2)}x に設定しました`);
+        });
+      });
+
       sliders.forEach(([sid, vid, fmt]) => {
         el[sid].addEventListener('input', e => {
           el[vid].textContent = fmt(e.target.value);
@@ -1944,7 +2098,8 @@
         if (state.volume) state.volume.volume.value = (e.target.value / 100) * 30 - 30;
       });
       el.resetParamsBtn.addEventListener('click', () => {
-        el.tempoSlider.value = 1.0; el.tempoVal.textContent = '1.00x';
+        syncTempoControls(1.0);
+        if (el.tempoSlider) el.tempoSlider.max = '50';
         el.transposeSlider.value = 0; el.transposeVal.textContent = '0';
         el.velocitySlider.value = 1.0; el.velocityVal.textContent = '100%';
         el.lengthSlider.value = 1.0; el.lengthVal.textContent = '1.00x';
