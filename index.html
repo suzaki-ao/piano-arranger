@@ -333,6 +333,26 @@
                 <span>曲ごとの自動おすすめアレンジを反映</span>
               </label>
               <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixAutoKeySyncToggle" type="checkbox" checked class="accent-fuchsia-400" />
+                <span>ミックス自動キー合わせ</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixAutoBpmSyncToggle" type="checkbox" checked class="accent-fuchsia-400" />
+                <span>ミックス自動BPM合わせ</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixSmartSeparateToggle" type="checkbox" checked class="accent-emerald-400" />
+                <span>ミックス自然化（音域分離・被り軽減）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="preserveOriginalMixToggle" type="checkbox" checked class="accent-cyan-400" />
+                <span>原曲の音をすべて保持（どの曲か分かりやすく）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="soloPlayableToggle" type="checkbox" class="accent-amber-400" />
+                <span>ソロでも弾けるように整理（同時発音＆音域最適化）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
                 <input id="medleyTimeFitToggle" type="checkbox" class="accent-emerald-400" />
                 <span>目標秒数に合わせて途中カット＆配分</span>
               </label>
@@ -367,6 +387,10 @@
             <div id="medleyInterludeList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
               <div class="text-slate-400">メドレーに2曲以上あると、曲間の間奏がここに表示されます。</div>
             </div>
+          </div>
+          <div id="medleyNowPlayingBanner" class="hidden text-xs font-bold px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 flex items-center justify-between gap-2">
+            <span id="medleyNowPlayingText">♪ 再生待機中</span>
+            <span id="medleyNowPlayingTime" class="font-mono text-[11px] text-amber-300">0:00.0</span>
           </div>
           <div id="medleyScheduleSummary" class="text-[11px] text-slate-300 bg-studio-950/80 border border-studio-800 rounded-xl px-3 py-2 font-mono"></div>
         </div>
@@ -565,9 +589,12 @@
         'presetGrid', 'noteCountBadge',
         'reanalyzeBtn', 'analysisMetrics', 'analysisRecommendations',
         'medleyTabDropZone', 'medleySmoothToggle', 'medleyBridgeToggle',
-        'medleyPerTrackAutoPresetToggle', 'medleyTimeFitToggle', 'medleyTargetSecondsInput',
+        'medleyPerTrackAutoPresetToggle', 'mixAutoKeySyncToggle', 'mixAutoBpmSyncToggle',
+        'mixSmartSeparateToggle', 'preserveOriginalMixToggle', 'soloPlayableToggle',
+        'medleyTimeFitToggle', 'medleyTargetSecondsInput',
         'aiSortMedleyBtn', 'regenMedleyMoodBtn', 'autoPresetAllMedleyBtn',
         'medleyListContainer', 'medleyInterludeSecInput', 'medleyInterludeList', 'medleyScheduleSummary',
+        'medleyNowPlayingBanner', 'medleyNowPlayingText', 'medleyNowPlayingTime',
         'autoAdaptParamsBtn', 'resetParamsBtn',
         'tempoSlider', 'tempoVal', 'tempoDirectInput', 'transposeSlider', 'transposeVal',
         'velocitySlider', 'velocityVal', 'lengthSlider', 'lengthVal',
@@ -997,6 +1024,45 @@
       }
 
       combined.sort((a, b) => a.time - b.time);
+
+      // ソロでも弾けるように整理（同時発音数を最大4音に抑制＆極端な音域を中央へ収める）
+      if (el.soloPlayableToggle && el.soloPlayableToggle.checked) {
+        const grouped = [];
+        for (let i = 0; i < combined.length; i++) {
+          const n = combined[i];
+          let m = n.midi;
+          while (m < 45) m += 12;
+          while (m > 88) m -= 12;
+          const adj = { ...n, midi: m };
+          const lastGroup = grouped[grouped.length - 1];
+          if (lastGroup && Math.abs(adj.time - lastGroup.time) < 0.045) {
+            lastGroup.notes.push(adj);
+          } else {
+            grouped.push({ time: adj.time, notes: [adj] });
+          }
+        }
+        const soloOut = [];
+        grouped.forEach(g => {
+          // 重複音程を除去し、最低音（ベース）＋最高音（メロディ）＋内声を残して最大4音に整理
+          const byMidi = new Map();
+          g.notes.forEach(n => {
+            if (!byMidi.has(n.midi) || n.velocity > byMidi.get(n.midi).velocity) {
+              byMidi.set(n.midi, n);
+            }
+          });
+          const unique = Array.from(byMidi.values()).sort((a, b) => a.midi - b.midi);
+          if (unique.length <= 4) {
+            soloOut.push(...unique);
+          } else {
+            soloOut.push(unique[0]);
+            soloOut.push(unique[Math.floor(unique.length * 0.35)]);
+            soloOut.push(unique[Math.floor(unique.length * 0.7)]);
+            soloOut.push(unique[unique.length - 1]);
+          }
+        });
+        combined = soloOut.sort((a, b) => a.time - b.time);
+      }
+
       state.arrangedNotes = combined;
 
       let maxEnd = 0;
@@ -1077,6 +1143,7 @@
         state.currentTime = Math.max(0, Tone.now() - state.playStartToneTime);
         if (el.seekBar) el.seekBar.value = Math.min(state.duration, state.currentTime);
         if (el.currentTimeLabel) el.currentTimeLabel.textContent = formatTime(state.currentTime);
+        updateMedleyNowPlaying(state.currentTime);
         drawPianoRoll();
         if (state.currentTime >= state.duration + 0.3) {
           stopPlayback(true);
@@ -1085,6 +1152,27 @@
         state.rafId = requestAnimationFrame(tick);
       };
       state.rafId = requestAnimationFrame(tick);
+    }
+
+    function updateMedleyNowPlaying(curTime) {
+      if (!el.medleyNowPlayingBanner || !el.medleyNowPlayingText || !el.medleyNowPlayingTime) return;
+      if (state.combineMode !== 'concat' || !state.medleySegments || state.medleySegments.length === 0) {
+        el.medleyNowPlayingBanner.classList.add('hidden');
+        return;
+      }
+      const seg = state.medleySegments.find(s => curTime >= (s.startSec || 0) && curTime <= (s.endSec || 0));
+      if (!seg) {
+        el.medleyNowPlayingBanner.classList.add('hidden');
+        return;
+      }
+      el.medleyNowPlayingBanner.classList.remove('hidden');
+      if (seg.kind === 'track') {
+        el.medleyNowPlayingText.textContent = `♪ 演奏中: ${seg.trackName}`;
+      } else {
+        const label = INTERLUDE_STYLE_LABELS[seg.styleId] || '間奏';
+        el.medleyNowPlayingText.textContent = `🎼 間奏中（${label}）: ${seg.fromTrack || ''} → ${seg.toTrack || ''}`;
+      }
+      el.medleyNowPlayingTime.textContent = `${formatPreciseTime(curTime)} / ${formatPreciseTime(state.totalDuration)}`;
     }
 
     function finalizeLoadedNotes(notes, bpm, label) {
@@ -1126,6 +1214,8 @@
         bpm,
         adaptedBpm: bpm,
         customTempoScale: 1.0,
+        mixVolume: 1.0,
+        mixOffsetSec: 0,
         excluded: false,
         recommendedPresetId: 'ballad_arp',
       };
@@ -1193,13 +1283,52 @@
       let merged = [];
 
       if (state.combineMode === 'layer') {
-        activeTracks.forEach(tr => {
-          const scale = tr.customTempoScale || 1.0;
+        const autoKeySync = Boolean(el.mixAutoKeySyncToggle && el.mixAutoKeySyncToggle.checked);
+        const autoBpmSync = Boolean(el.mixAutoBpmSyncToggle && el.mixAutoBpmSyncToggle.checked);
+        const smartSeparate = Boolean(el.mixSmartSeparateToggle && el.mixSmartSeparateToggle.checked);
+        const preserveOriginal = Boolean(el.preserveOriginalMixToggle ? el.preserveOriginalMixToggle.checked : true);
+        const baseTrack = activeTracks[0];
+        const baseBpm = Math.max(40, baseTrack.bpm || 120);
+        const baseTonicPc = ((estimateTrackTonic(baseTrack.notes) % 12) + 12) % 12;
+
+        activeTracks.forEach((tr, idx) => {
+          const userScale = tr.customTempoScale || 1.0;
+          const bpmRatio = (autoBpmSync && idx > 0 && tr.bpm > 0) ? (baseBpm / tr.bpm) : 1.0;
+          const effScale = userScale * bpmRatio;
+          const trackVol = Number.isFinite(tr.mixVolume) ? tr.mixVolume : 1.0;
+          const offsetSec = Number.isFinite(tr.mixOffsetSec) ? tr.mixOffsetSec : 0;
+
+          let semitoneShift = 0;
+          if (autoKeySync && idx > 0) {
+            const trTonicPc = ((estimateTrackTonic(tr.notes) % 12) + 12) % 12;
+            let diff = baseTonicPc - trTonicPc;
+            if (diff > 6) diff -= 12;
+            if (diff < -6) diff += 12;
+            semitoneShift = diff;
+          }
+
+          // 原曲保持ON時は音量を落としすぎず、各曲の旋律・特徴音がはっきり聞こえるように維持
+          let roleVolFactor = 1.0;
+          if (smartSeparate && activeTracks.length > 1) {
+            roleVolFactor = preserveOriginal
+              ? Math.max(0.82, 1.0 - idx * 0.04)
+              : (idx === 0 ? 1.0 : Math.max(0.55, 0.82 - idx * 0.08));
+          }
+
           tr.notes.forEach(n => {
+            let shiftedMidi = n.midi + semitoneShift;
+            if (smartSeparate && idx > 0 && !preserveOriginal) {
+              if (idx % 2 === 1 && shiftedMidi >= 64) shiftedMidi -= 12;
+              if (idx % 2 === 0 && shiftedMidi < 55) shiftedMidi += 12;
+            }
+            shiftedMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, shiftedMidi));
+            const t = Math.max(0, n.time / effScale + offsetSec);
             merged.push({
               ...n,
-              time: n.time / scale,
-              duration: n.duration / scale,
+              midi: shiftedMidi,
+              time: t,
+              duration: Math.max(0.06, n.duration / effScale),
+              velocity: Math.max(preserveOriginal ? 0.22 : 0.08, Math.min(1, (n.velocity ?? 0.78) * trackVol * roleVolFactor)),
             });
           });
         });
@@ -1282,28 +1411,39 @@
         };
 
         if (timeFitOn) {
-          const lastIdx = trackMeta.length - 1;
-          const lastFullDur = trackMeta[lastIdx].fullDur;
           const gapBudget = Math.min(baseGap * bridgeCount, Math.max(0, targetSec * 0.2));
           effectiveGap = bridgeCount > 0 ? gapBudget / bridgeCount : 0;
 
-          // 最後の曲は後半から入っても必ず「その曲の最後まで（trueEndTime）」弾き切る
-          if (trackMeta.length === 1) {
-            const desiredLastDur = Math.min(lastFullDur, Math.max(minTrackPlaySec, targetSec));
-            slotDurs = [desiredLastDur];
-          } else {
-            const desiredLastDur = Math.min(lastFullDur, Math.max(minTrackPlaySec, targetSec * 0.34));
-            const availBeforeLast = Math.max(trackMeta.length * minTrackPlaySec, targetSec - desiredLastDur - effectiveGap * bridgeCount);
-            const nonLastTotal = Math.max(0.5, totalFullDur - lastFullDur);
-            const ratio = availBeforeLast / nonLastTotal;
-            slotDurs = trackMeta.map((m, i) => {
-              if (i === lastIdx) return desiredLastDur;
-              return Math.max(Math.min(m.fullDur, minTrackPlaySec), m.fullDur * ratio);
+          // 曲数でほぼ均等に配分（最後の曲も他とほぼ同じ長さで、後半から最後まで弾き切る）
+          const totalPlayBudget = Math.max(trackMeta.length * minTrackPlaySec, targetSec - effectiveGap * bridgeCount);
+          const equalTarget = totalPlayBudget / trackMeta.length;
+
+          // 短い曲で余った時間があれば、長い曲に均等に再配分して目標秒数に近づける
+          slotDurs = trackMeta.map(m => Math.min(m.fullDur, equalTarget));
+          let remainingBudget = totalPlayBudget - slotDurs.reduce((s, d) => s + d, 0);
+          let guard = 0;
+          while (remainingBudget > 0.2 && guard < 12) {
+            const expandable = trackMeta
+              .map((m, i) => ({ i, cap: m.fullDur - slotDurs[i] }))
+              .filter(x => x.cap > 0.05);
+            if (expandable.length === 0) break;
+            const addEach = remainingBudget / expandable.length;
+            let added = 0;
+            expandable.forEach(x => {
+              const inc = Math.min(x.cap, addEach);
+              slotDurs[x.i] += inc;
+              added += inc;
             });
+            remainingBudget -= added;
+            if (added < 0.01) break;
+            guard++;
           }
+          slotDurs = slotDurs.map((d, i) => Math.max(Math.min(trackMeta[i].fullDur, minTrackPlaySec), d));
         } else {
-          // 目標秒数指定なしでも「すぐに切り替わりすぎる」のを防ぐ最低演奏秒数を確保
-          slotDurs = trackMeta.map(m => Math.min(m.fullDur, Math.max(m.fullDur, minTrackPlaySec)));
+          // 目標秒数指定なしでも、各曲の演奏時間がほぼ均等になるよう最短曲〜中央値寄りで揃える
+          const minFull = Math.min(...trackMeta.map(m => m.fullDur));
+          const equalNoFit = Math.max(minTrackPlaySec, minFull);
+          slotDurs = trackMeta.map(m => Math.min(m.fullDur, equalNoFit));
         }
 
         let cursor = 0;
@@ -1320,17 +1460,17 @@
 
           if (isLastTrack) {
             // 最後の曲は必ず「曲の一番最後（trueEndTime）」まで鳴らし切る
+            // かつ他の曲と演奏時間がほぼ均等になるよう、曲末から actualPlayDur 分だけ逆算した位置から入る
             cutEnd = trueEndTime;
-            if (fullDur > actualPlayDur + 1.0) {
-              // 曲の後半（クライマックス／終盤手前）から自然なフレーズ頭で入る
-              const maxLateStart = Math.max(minT, trueEndTime - actualPlayDur);
-              const preferredLateStart = minT + fullDur * 0.55;
-              const desiredStart = Math.min(maxLateStart, Math.max(minT, preferredLateStart));
-              const searchStart = Math.max(minT, desiredStart - 2.5);
-              const searchEnd = Math.min(maxLateStart, desiredStart + 2.5);
+            if (typeof tr.manualCutRatio === 'number' && fullDur > 0.5) {
+              cutStart = Math.max(minT, Math.min(trueEndTime - 1.0, minT + fullDur * tr.manualCutRatio));
+            } else if (fullDur > actualPlayDur + 0.5) {
+              const targetLateStart = Math.max(minT, trueEndTime - actualPlayDur);
+              const searchStart = Math.max(minT, targetLateStart - 1.2);
+              const searchEnd = Math.min(trueEndTime - Math.max(1.0, actualPlayDur * 0.8), targetLateStart + 1.2);
               cutStart = searchEnd > searchStart
-                ? findMusicalChangePoint(scaledNotes, desiredStart, searchStart, searchEnd, 'start')
-                : desiredStart;
+                ? findMusicalChangePoint(scaledNotes, targetLateStart, searchStart, searchEnd, 'start')
+                : targetLateStart;
             } else {
               cutStart = minT;
             }
@@ -1338,7 +1478,10 @@
           } else {
             // 途中曲もすぐに切り替わらないよう最低尺を確保し、自然なフレーズ境界で切り替え
             actualPlayDur = Math.max(Math.min(fullDur, minTrackPlaySec), slotDurs[idx]);
-            if (timeFitOn && fullDur > actualPlayDur + 0.5) {
+            if (typeof tr.manualCutRatio === 'number' && fullDur > actualPlayDur + 0.2) {
+              const maxOffset = Math.max(0, fullDur - actualPlayDur);
+              cutStart = minT + maxOffset * tr.manualCutRatio;
+            } else if (timeFitOn && fullDur > actualPlayDur + 0.5) {
               const maxOffset = Math.max(0, fullDur - actualPlayDur);
               const cutRatio = ((idx * 0.27 + state.moodSeed * 0.19) % 0.65);
               const rawCutStart = minT + maxOffset * cutRatio;
@@ -1469,11 +1612,47 @@
             const bridgeEnd = cursor + effectiveGap;
             const bridgeNotes = [];
             const bIdx = bridgeCounter++;
-            const styleId = state.interludeStyles[bIdx] || 'resolve_arp';
+
+            // 前曲と次曲の音密度・平均音域を算出して間奏の表情と音数を最適化
+            const calcDensity = (notesArr, dur) => (notesArr ? notesArr.length : 0) / Math.max(0.5, dur || 1);
+            const prevDensity = calcDensity(meta.scaledNotes, meta.fullDur);
+            const nextDensity = calcDensity(nextMeta.scaledNotes, nextMeta.fullDur);
+            const densityDiff = nextDensity - prevDensity;
+            const bridgeMood = densityDiff > 2.5
+              ? 'buildup'
+              : (densityDiff < -2.5 ? 'cooldown' : 'steady');
+
+            const usePerTrackPreset = Boolean(el.medleyPerTrackAutoPresetToggle && el.medleyPerTrackAutoPresetToggle.checked);
+            const themePresetId = usePerTrackPreset
+              ? (nextTr.recommendedPresetId || tr.recommendedPresetId || state.activePreset)
+              : state.activePreset;
+            const autoStyleForPreset = (pid) => {
+              if (bridgeMood === 'buildup') return 'sparkle_gliss';
+              if (bridgeMood === 'cooldown') return 'soft_linger';
+              if (['music_box', 'crystal_drop', 'bell_chime', 'high_sparkle', 'harp_gliss', 'etude_fast', 'baroque', 'broken_chord'].includes(pid)) {
+                return 'sparkle_gliss';
+              }
+              if (['octave_thick', 'octave_bass', 'power_chord', 'game_boss', 'grand_finale', 'church_organ', 'cinematic', 'gospel', 'duet_4hands', 'anime_epic', 'black_midi', 'black_extreme'].includes(pid)) {
+                return 'bass_octave';
+              }
+              if (['waltz', 'swing_jazz', 'ragtime', 'bossanova', 'bossa_chill', 'jazz_7th', 'jazz_9th', 'city_pop', 'neo_soul'].includes(pid)) {
+                return 'waltz_lilting';
+              }
+              if (['whisper', 'lullaby', 'ambient_space', 'legato_dream', 'minimal', 'nocturne'].includes(pid)) {
+                return 'soft_linger';
+              }
+              return 'resolve_arp';
+            };
+            const styleId = state.interludeStyles[bIdx] || autoStyleForPreset(themePresetId);
 
             if (bridge && effectiveGap >= 0.16) {
-              // フェードに頼らず、フレーズ終止後の自然な間（間奏）で次曲の主音へ滑らかに導く
+              // 密度差に応じた音量カーブ（ビルドアップ：上昇 / クールダウン：減衰 / 通常：滑らか）
               const prevPivot = Math.max(MIN_MIDI, Math.min(MAX_MIDI, prevRoot));
+              const moodVelScale = (ratio) => {
+                if (bridgeMood === 'buildup') return 0.78 + ratio * 0.48;
+                if (bridgeMood === 'cooldown') return 1.12 - ratio * 0.46;
+                return 0.94 + ratio * 0.16;
+              };
               let steps = [];
               if (styleId === 'sparkle_gliss') {
                 steps = [
@@ -1482,6 +1661,9 @@
                   { m: nextRoot + 12, ratio: 0.58, vel: 0.42, dur: 0.32 },
                   { m: nextRoot + 16, ratio: 0.80, vel: 0.45, dur: 0.38 },
                 ];
+                if (bridgeMood === 'buildup' || Math.max(prevDensity, nextDensity) >= 8) {
+                  steps.splice(2, 0, { m: nextRoot + 4, ratio: 0.46, vel: 0.36, dur: 0.26 });
+                }
               } else if (styleId === 'bass_octave') {
                 steps = [
                   { m: prevPivot - 12, ratio: 0.12, vel: 0.42, dur: 0.45 },
@@ -1516,7 +1698,7 @@
                     midi: clamped,
                     time: bt,
                     duration: Math.min(st.dur || 0.42, Math.max(0.08, bridgeEnd - bt + 0.18)),
-                    velocity: st.vel,
+                    velocity: Math.max(0.12, Math.min(1, st.vel * moodVelScale(st.ratio))),
                   };
                   bridgeNotes.push(bNote);
                   merged.push(bNote);
@@ -1530,6 +1712,9 @@
               fromTrack: tr.name,
               toTrack: nextTr.name,
               styleId,
+              prevDensity,
+              nextDensity,
+              bridgeMood,
               startSec: bridgeStart,
               endSec: bridgeEnd,
               notes: bridgeNotes,
@@ -1581,8 +1766,8 @@
 
       el.medleyListContainer.innerHTML = '';
       files.forEach((f, idx) => {
-        const origBpm = f.bpm || 120;
-        const bpm = f.adaptedBpm || Math.round(origBpm * (f.customTempoScale || 1.0));
+        const origBpm = Math.round(f.bpm || 120);
+        const bpm = Math.round(f.adaptedBpm || Math.round((f.bpm || 120) * (f.customTempoScale || 1.0)));
         const bpmDiff = Math.abs(bpm - meanBpm);
         const dur = Math.max(1, f.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0));
         const density = f.notes.length / dur;
@@ -1611,26 +1796,54 @@
           ? 'p-2.5 rounded-xl bg-studio-950/40 border border-studio-800/60 opacity-55 flex flex-wrap items-center justify-between gap-2'
           : 'p-2.5 rounded-xl bg-studio-950/90 border border-studio-800 flex flex-wrap items-center justify-between gap-2';
 
+        const mixVolPct = Math.round((Number.isFinite(f.mixVolume) ? f.mixVolume : 1.0) * 100);
+        const mixOffVal = Number.isFinite(f.mixOffsetSec) ? f.mixOffsetSec : 0;
+        const mixControlsHtml = state.combineMode === 'layer' ? `
+          <div class="w-full flex flex-wrap items-center gap-3 pt-1.5 mt-1 border-t border-studio-800/70 text-[10px] text-slate-300">
+            <label class="flex items-center gap-1.5">
+              <span>音量:</span>
+              <input type="range" min="10" max="150" step="5" value="${mixVolPct}" data-mix-vol="${idx}" class="w-20 accent-fuchsia-400" />
+              <span class="font-mono text-fuchsia-300 w-9">${mixVolPct}%</span>
+            </label>
+            <label class="flex items-center gap-1.5">
+              <span>開始ズレ:</span>
+              <input type="number" min="-10" max="30" step="0.5" value="${mixOffVal}" data-mix-offset="${idx}" class="w-14 bg-studio-900 border border-studio-700 rounded px-1 py-0.5 text-[10px] font-mono text-amber-300" />
+              <span>秒</span>
+            </label>
+          </div>
+        ` : `
+          <div class="w-full flex flex-wrap items-center gap-2 pt-1.5 mt-1 border-t border-studio-800/70 text-[10px] text-slate-300">
+            <span>開始位置:</span>
+            <input type="range" min="0" max="90" step="5" value="${Math.round((typeof f.manualCutRatio === 'number' ? f.manualCutRatio : 0) * 100)}" data-cut-ratio="${idx}" class="w-24 accent-cyan-400" />
+            <span class="font-mono text-cyan-300">${typeof f.manualCutRatio === 'number' ? `${Math.round(f.manualCutRatio * 100)}%` : '自動'}</span>
+            <button type="button" data-cut-quick="0" data-idx="${idx}" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-slate-200">頭</button>
+            <button type="button" data-cut-quick="0.5" data-idx="${idx}" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-slate-200">中盤</button>
+            <button type="button" data-cut-quick="0.7" data-idx="${idx}" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-slate-200">後半</button>
+            <button type="button" data-cut-quick="auto" data-idx="${idx}" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-amber-300">自動</button>
+          </div>
+        `;
+
         row.innerHTML = `
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-xs font-mono font-bold text-amber-300">#${idx + 1}</span>
-              <span class="text-xs font-bold text-white truncate">${f.name}</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/30 font-mono">⏱ ${rangeText}</span>
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-extrabold text-amber-300">#${idx + 1}</span>
+              <span class="text-xs font-bold text-white truncate max-w-[200px] sm:max-w-[280px]">${f.name}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono">⏱ ${rangeText}</span>
               ${warningHtml}
             </div>
-            <div class="text-[11px] text-slate-400 mt-0.5">
-              BPM: <span class="text-amber-300 font-semibold">${bpm}</span> <span class="text-[10px] text-slate-500">(原曲${origBpm})</span> · 曲別アレンジ: <span class="text-cyan-300 font-semibold">${presetObj.name}</span>
+            <div class="text-[10px] text-slate-400">
+              BPM: <span class="font-mono text-amber-300 font-bold">${bpm}</span>（原曲${origBpm}） ・ 曲別アレンジ: <span class="text-sky-300 font-bold">${presetObj.name}</span>
             </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" data-action="toggle-exclude" data-idx="${idx}" class="px-2 py-1 rounded-lg text-[11px] font-bold border ${f.excluded ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40' : 'bg-amber-500/15 text-amber-200 border-amber-500/30'}">
-              ${f.excluded ? '↩ 戻す' : '外す'}
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-action="toggle-exclude" data-idx="${idx}" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-[10px] font-bold">
+              ${f.excluded ? '戻す' : '外す'}
             </button>
-            <button type="button" data-action="up" data-idx="${idx}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-studio-800 hover:bg-studio-700 text-slate-200">↑</button>
-            <button type="button" data-action="down" data-idx="${idx}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-studio-800 hover:bg-studio-700 text-slate-200">↓</button>
-            <button type="button" data-action="remove" data-idx="${idx}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-200">削除</button>
+            <button type="button" data-action="up" data-idx="${idx}" class="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-200 text-[10px] font-bold" ${idx === 0 ? 'disabled opacity-40' : ''}>↑</button>
+            <button type="button" data-action="down" data-idx="${idx}" class="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-200 text-[10px] font-bold" ${idx === files.length - 1 ? 'disabled opacity-40' : ''}>↓</button>
+            <button type="button" data-action="remove" data-idx="${idx}" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 text-[10px] font-bold">削除</button>
           </div>
+          ${mixControlsHtml}
         `;
 
         row.querySelectorAll('button[data-action]').forEach(btn => {
@@ -1654,6 +1867,36 @@
                 rebuildCombinedNotes();
               }
             }
+          });
+        });
+
+        row.querySelectorAll('input[data-mix-vol]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.mixVol, 10);
+            state.loadedFiles[i].mixVolume = Math.max(0.1, Math.min(1.5, (parseFloat(inp.value) || 100) / 100));
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('input[data-mix-offset]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.mixOffset, 10);
+            state.loadedFiles[i].mixOffsetSec = parseFloat(inp.value) || 0;
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('input[data-cut-ratio]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.cutRatio, 10);
+            state.loadedFiles[i].manualCutRatio = (parseFloat(inp.value) || 0) / 100;
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('button[data-cut-quick]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const i = parseInt(btn.dataset.idx, 10);
+            const v = btn.dataset.cutQuick;
+            state.loadedFiles[i].manualCutRatio = v === 'auto' ? undefined : parseFloat(v);
+            rebuildCombinedNotes();
           });
         });
 
@@ -1697,16 +1940,27 @@
         const curStyle = state.interludeStyles[bIdx] || seg.styleId || 'resolve_arp';
         const noteNames = (seg.notes || []).map(n => midiToNoteName(n.midi)).join(' → ') || '余韻のみ';
         const spanSec = Math.max(0, (seg.endSec || 0) - (seg.startSec || 0)).toFixed(1);
+        const moodBadge = seg.bridgeMood === 'buildup'
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">↗ 密度UP加速</span>'
+          : (seg.bridgeMood === 'cooldown'
+            ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">↘ 密度DOWN減衰</span>'
+            : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">→ スムーズ</span>');
+        const densityText = (Number.isFinite(seg.prevDensity) && Number.isFinite(seg.nextDensity))
+          ? `${seg.prevDensity.toFixed(1)}/s → ${seg.nextDensity.toFixed(1)}/s`
+          : '';
 
         return `
           <div class="p-2 rounded-lg bg-studio-900/90 border border-studio-800 flex flex-col gap-1.5">
             <div class="flex items-center justify-between gap-1.5">
-              <span class="font-bold text-amber-200 truncate">間奏#${i + 1}（${spanSec}秒）</span>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-bold text-amber-200 truncate">間奏#${i + 1}（${spanSec}秒）</span>
+                ${moodBadge}
+              </div>
               <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">
                 ${formatPreciseTime(seg.startSec)} 〜 ${formatPreciseTime(seg.endSec)}
               </span>
             </div>
-            <div class="text-[10px] text-slate-400 truncate">${seg.fromTrack || ''} → ${seg.toTrack || ''}</div>
+            <div class="text-[10px] text-slate-400 truncate">${seg.fromTrack || ''} → ${seg.toTrack || ''} ${densityText ? `(${densityText})` : ''}</div>
             <div class="flex items-center justify-between gap-1.5">
               <span class="text-[10px] text-emerald-300 font-mono truncate">♪ ${noteNames}</span>
               <select data-interlude-style="${bIdx}" class="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[10px] text-slate-100">
@@ -1974,6 +2228,11 @@
         rebuildCombinedNotes();
       });
       el.medleyPerTrackAutoPresetToggle.addEventListener('change', applyArrangement);
+      el.mixAutoKeySyncToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.mixAutoBpmSyncToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.mixSmartSeparateToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.preserveOriginalMixToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.soloPlayableToggle?.addEventListener('change', applyArrangement);
       el.medleyTimeFitToggle.addEventListener('change', rebuildCombinedNotes);
       el.medleyTargetSecondsInput.addEventListener('change', () => {
         if (el.medleyTimeFitToggle.checked) rebuildCombinedNotes();
