@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#070b14" />
   <link id="faviconLink" rel="icon" type="image/png" />
   <link id="appleTouchIconLink" rel="apple-touch-icon" />
-  <title>ピアノアレンジャー | OSS Grand Piano & 56 Arrangements</title>
+  <title>ピアノアレンジャー v11 | OSS Grand Piano & 56 Arrangements</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -390,7 +390,7 @@
               <div class="text-xs font-bold text-amber-300">🎼 曲間・間奏ビュー＆個別編集（時間単位・パターン変更）</div>
               <div class="flex items-center gap-1.5 text-[11px] text-slate-300">
                 <span>間奏の長さ:</span>
-                <input id="medleyInterludeSecInput" type="number" min="0.2" max="5.0" step="0.1" value="0.7" class="w-16 bg-studio-900 border border-studio-700 rounded px-1.5 py-0.5 text-xs font-mono text-amber-300" />
+                <input id="medleyInterludeSecInput" type="number" min="0.2" max="16" step="0.1" value="3.0" class="w-16 bg-studio-900 border border-studio-700 rounded px-1.5 py-0.5 text-xs font-mono text-amber-300" />
                 <span class="text-slate-400">秒/箇所</span>
               </div>
             </div>
@@ -592,7 +592,8 @@
       baseBpm: 120,
       duration: 0,
       totalDuration: 0,
-      interludeDurationSec: 0.7,
+      interludeDurationSec: 3.0,
+      finalTrack: null,
       interludeStyles: {}, // { [bridgeIndex]: 'resolve_arp' | 'sparkle_gliss' | 'bass_octave' | 'waltz_lilting' | 'soft_linger' }
       activePreset: 'original',
       activePresetId: 'original',
@@ -1379,7 +1380,84 @@
       return 60 + bestPc;
     }
 
+    // Estimate major/minor from weighted pitch classes for the transition chords.
+    function interludeTonic(notes) {
+      const pc = estimateTrackTonic(notes) % 12;
+      const weights = Array(12).fill(0);
+      (notes || []).forEach(n => { weights[((n.midi % 12) + 12) % 12] += n.duration * (n.velocity || 0.7); });
+      const major = weights[(pc + 4) % 12] + weights[(pc + 9) % 12] * 0.25;
+      const minor = weights[(pc + 3) % 12] + weights[(pc + 8) % 12] * 0.25;
+      return { root: 48 + pc, third: minor > major ? 3 : 4 };
+    }
+
+    function createInterlude({ previous, next, duration, bpm, style, mood }) {
+      const a = interludeTonic(previous), b = interludeTonic(next);
+      const beat = 60 / bpm;
+      const notes = [];
+      const clamp = x => Math.max(MIN_MIDI, Math.min(MAX_MIDI, x));
+      const add = (midi, t, length, velocity) => {
+        if (t < 0 || t >= duration - 0.015) return;
+        notes.push({ midi: clamp(midi), time: t,
+          duration: Math.max(0.02, Math.min(length, duration - t)),
+          velocity: Math.max(0.12, Math.min(0.95, velocity)) });
+      };
+      // Short gaps use a compact cadence. Longer gaps develop in beats.
+      if (duration < beat * 1.5) {
+        add(a.root, 0, duration * 0.55, 0.48);
+        add(b.root + 7, duration * 0.30, duration * 0.35, 0.48);
+        [0, b.third, 7].forEach(i => add(b.root + i, duration * 0.65, duration * 0.35, 0.55));
+        return notes;
+      }
+      const beats = Math.max(2, Math.round(duration / beat));
+      const step = duration / beats;
+      const subdivisions = style === 'sparkle_gliss' ? 2 : style === 'soft_linger' ? 0.5 : 1;
+      for (let i = 0; i < beats; i++) {
+        const t = i * step, progress = i / Math.max(1, beats - 1);
+        const phase = progress < 0.30 ? 'source' : progress < 0.72 ? 'dominant' : 'tonic';
+        const root = phase === 'source' ? a.root : phase === 'dominant' ? b.root + 7 : b.root;
+        const third = phase === 'source' ? a.third : phase === 'dominant' ? 4 : b.third;
+        const chord = [0, third, 7, 12];
+        const swell = mood === 'cooldown' ? 1 - progress * 0.28 : 0.82 + progress * 0.24;
+        if (style === 'bass_octave') {
+          if (i % 2 === 0) [root - 12, root].forEach(m => add(m, t, step * 1.65, 0.60 * swell));
+          [third, 7, 12].forEach(k => add(root + k, t + step * 0.25, step * 0.65, 0.49 * swell));
+        } else if (style === 'waltz_lilting') {
+          if (i % 3 === 0) add(root - 12, t, step * 2.5, 0.52 * swell);
+          else [third, 7, 12].forEach(k => add(root + k, t, step * 0.8, 0.43 * swell));
+        } else if (style === 'soft_linger') {
+          if (i % 2 === 0) {
+            add(root - 12, t, step * 1.9, 0.40 * swell);
+            chord.forEach(k => add(root + k, t + step * 0.12, step * 1.7, 0.34 * swell));
+          }
+        } else {
+          if (i % 2 === 0) add(root - 12, t, step * 1.65, 0.48 * swell);
+          const count = subdivisions;
+          for (let j = 0; j < count; j++) {
+            const k = (i * count + j) % chord.length;
+            const pitch = root + chord[k] + (style === 'sparkle_gliss' ? 12 : 0);
+            add(pitch, t + j * step / count, step / count * 0.86, (0.43 + 0.10 * progress) * swell);
+          }
+        }
+      }
+      // Clear arrival, held through the end of the transition.
+      const arrival = duration - Math.min(step * 0.65, duration * 0.18);
+      [b.root - 12, b.root, b.root + b.third, b.root + 7].forEach(m =>
+        add(m, arrival, duration - arrival, 0.48));
+      return notes;
+    }
+
+    function keepFinalTrackLast() {
+      const f = state.finalTrack;
+      if (!f || !state.loadedFiles.includes(f) || f.excluded) {
+        state.finalTrack = null;
+        return;
+      }
+      if (state.combineMode !== 'concat') return;
+      state.loadedFiles = state.loadedFiles.filter(t => t !== f).concat(f);
+    }
+
     function rebuildCombinedNotes() {
+      keepFinalTrackLast();
       const files = state.loadedFiles || [];
       if (files.length === 0) {
         if (el.loadedFilesBadge) el.loadedFilesBadge.textContent = '結合リスト: 0 曲';
@@ -1490,7 +1568,7 @@
         });
 
         const totalFullDur = trackMeta.reduce((s, m) => s + m.fullDur, 0);
-        const baseGap = Math.max(0.2, Math.min(5.0, state.interludeDurationSec || 0.7));
+        const baseGap = Math.max(0.2, Math.min(16, state.interludeDurationSec || 3.0));
         const bridgeCount = Math.max(0, trackMeta.length - 1);
         const minTrackPlaySec = 3.2;
         let effectiveGap = baseGap;
@@ -1772,128 +1850,16 @@
             const styleId = state.interludeStyles[bIdx] || autoStyleForPreset(themePresetId);
 
             if (bridge && effectiveGap >= 0.16) {
-              // 前曲・次曲の音密度・音域・アレンジテーマを踏まえた高音圧＆高密度ブリッジ生成
-              const prevPivot = Math.max(MIN_MIDI, Math.min(MAX_MIDI, prevRoot));
-              const nextPivot = Math.max(MIN_MIDI, Math.min(MAX_MIDI, nextRoot));
-              const avgDensity = (prevDensity + nextDensity) * 0.5;
-              const isHighEnergyTheme = [
-                'octave_thick', 'octave_bass', 'power_chord', 'game_boss', 'grand_finale',
-                'church_organ', 'cinematic', 'gospel', 'duet_4hands', 'anime_epic',
-                'black_midi', 'black_extreme', 'etude_fast', 'tremolo'
-              ].includes(themePresetId);
-              const isSparkleTheme = [
-                'music_box', 'crystal_drop', 'bell_chime', 'high_sparkle',
-                'harp_gliss', 'etude_fast', 'baroque', 'broken_chord'
-              ].includes(themePresetId);
-              const isSoftTheme = [
-                'whisper', 'lullaby', 'ambient_space', 'legato_dream', 'minimal', 'nocturne'
-              ].includes(themePresetId);
-
-              // 密度差とテーマに応じた音圧カーブ（ buildup: 勢いよく加速 / cooldown: 余韻減衰 / steady: 堂々と橋渡し ）
-              const moodVelScale = (ratio) => {
-                if (bridgeMood === 'buildup') return 0.86 + ratio * 0.58;
-                if (bridgeMood === 'cooldown') return 1.18 - ratio * 0.44;
-                return isHighEnergyTheme ? (1.02 + ratio * 0.24) : (0.96 + ratio * 0.18);
-              };
-
-              // ベース音圧の土台（曲間がスカスカにならないよう、テーマに応じた重低音を添える）
-              const bassSupportGain = isHighEnergyTheme ? 1.15 : (isSoftTheme ? 0.78 : 0.96);
-              const addNote = (midi, ratio, vel, dur) => {
-                const clamped = Math.max(MIN_MIDI, Math.min(MAX_MIDI, midi));
-                const bt = bridgeStart + effectiveGap * Math.max(0, Math.min(0.96, ratio));
-                if (bt < bridgeEnd) {
-                  const bNote = {
-                    midi: clamped,
-                    time: bt,
-                    duration: Math.min(dur || 0.45, Math.max(0.10, bridgeEnd - bt + 0.24)),
-                    velocity: Math.max(0.18, Math.min(1, vel * moodVelScale(ratio))),
-                  };
-                  bridgeNotes.push(bNote);
-                  merged.push(bNote);
-                }
-              };
-
-              // 密度とテーマに応じたステップ生成（和音・オクターブ・分散の厚みを強化）
-              if (styleId === 'sparkle_gliss') {
-                // キラキラ上昇グリッサンド＋土台ベース
-                const gliss = [
-                  { m: prevPivot - 12, r: 0.04, v: 0.50 * bassSupportGain, d: Math.min(0.95, effectiveGap * 0.85) },
-                  { m: prevPivot, r: 0.06, v: 0.46, d: 0.42 },
-                  { m: prevPivot + 7, r: 0.16, v: 0.48, d: 0.40 },
-                  { m: nextPivot, r: 0.28, v: 0.52, d: 0.38 },
-                  { m: nextPivot + 4, r: 0.40, v: 0.55, d: 0.36 },
-                  { m: nextPivot + 7, r: 0.52, v: 0.58, d: 0.38 },
-                  { m: nextPivot + 12, r: 0.64, v: 0.64, d: 0.42 },
-                  { m: nextPivot + 16, r: 0.76, v: 0.66, d: 0.46 },
-                  { m: nextPivot + 19, r: 0.86, v: 0.70, d: 0.52 },
-                ];
-                gliss.forEach(s => addNote(s.m, s.r, s.v, s.d));
-                // 密度が高い曲同士ならさらにオクターブの輝きを追加
-                if (avgDensity >= 6 || isSparkleTheme || bridgeMood === 'buildup') {
-                  addNote(nextPivot + 24, 0.84, 0.56, 0.44);
-                  addNote(nextPivot + 11, 0.58, 0.44, 0.32);
-                }
-              } else if (styleId === 'bass_octave') {
-                // 重低音オクターブ＆ドミナント解決コード（迫力・音圧重視）
-                addNote(prevPivot - 12, 0.04, 0.64 * bassSupportGain, 0.55);
-                addNote(prevPivot - 24, 0.04, 0.58 * bassSupportGain, 0.60);
-                addNote(prevPivot, 0.08, 0.54, 0.48);
-
-                addNote(nextPivot - 17, 0.34, 0.66 * bassSupportGain, 0.52);
-                addNote(nextPivot - 5, 0.36, 0.58, 0.46);
-                addNote(nextPivot + 2, 0.38, 0.52, 0.44);
-
-                addNote(nextPivot - 12, 0.64, 0.72 * bassSupportGain, 0.65);
-                addNote(nextPivot - 24, 0.64, 0.64 * bassSupportGain, 0.70);
-                addNote(nextPivot, 0.66, 0.62, 0.58);
-                addNote(nextPivot + 4, 0.68, 0.54, 0.55);
-                addNote(nextPivot + 7, 0.70, 0.56, 0.58);
-
-                if (avgDensity >= 5 || isHighEnergyTheme) {
-                  addNote(nextPivot + 12, 0.82, 0.68, 0.54);
-                  addNote(nextPivot - 12, 0.82, 0.66, 0.56);
-                }
-              } else if (styleId === 'waltz_lilting') {
-                // 優雅な3拍子ワルツ／ジャズ9thの広がりある橋渡し
-                addNote(prevPivot - 12, 0.04, 0.54, 0.75);
-                addNote(prevPivot + 4, 0.14, 0.48, 0.38);
-                addNote(prevPivot + 7, 0.24, 0.50, 0.38);
-
-                addNote(nextPivot - 17, 0.36, 0.56, 0.65);
-                addNote(nextPivot - 5, 0.46, 0.52, 0.38);
-                addNote(nextPivot + 2, 0.56, 0.50, 0.38);
-                addNote(nextPivot + 10, 0.58, 0.46, 0.42);
-
-                addNote(nextPivot - 12, 0.70, 0.60, 0.72);
-                addNote(nextPivot + 4, 0.78, 0.54, 0.48);
-                addNote(nextPivot + 7, 0.86, 0.58, 0.52);
-                addNote(nextPivot + 14, 0.86, 0.48, 0.54);
-              } else if (styleId === 'soft_linger') {
-                // 静かな余韻でも薄っぺらくならないよう、温かな和音レイヤーで包み込む
-                addNote(prevPivot - 12, 0.06, 0.44, Math.min(0.95, effectiveGap * 0.72));
-                addNote(prevPivot, 0.12, 0.42, Math.min(0.88, effectiveGap * 0.68));
-                addNote(prevPivot + 7, 0.22, 0.38, Math.min(0.80, effectiveGap * 0.62));
-
-                addNote(nextPivot - 12, 0.52, 0.46, Math.min(0.95, effectiveGap * 0.74));
-                addNote(nextPivot, 0.60, 0.48, Math.min(0.92, effectiveGap * 0.70));
-                addNote(nextPivot + 4, 0.68, 0.42, Math.min(0.84, effectiveGap * 0.64));
-                addNote(nextPivot + 7, 0.76, 0.44, Math.min(0.86, effectiveGap * 0.66));
-              } else {
-                // 標準の解決アルペジオ（ドミナント7th → トニック和音の自然な盛り上がり）
-                addNote(prevPivot - 12, 0.04, 0.56 * bassSupportGain, 0.62);
-                addNote(prevPivot, 0.10, 0.52, 0.42);
-                addNote(prevPivot + 4, 0.20, 0.48, 0.38);
-
-                addNote(nextPivot - 17, 0.34, 0.58 * bassSupportGain, 0.56);
-                addNote(nextPivot - 5, 0.40, 0.54, 0.44);
-                addNote(nextPivot - 1, 0.50, 0.52, 0.40);
-                addNote(nextPivot + 5, 0.56, 0.48, 0.38);
-
-                addNote(nextPivot - 12, 0.70, 0.64 * bassSupportGain, 0.68);
-                addNote(nextPivot, 0.74, 0.62, 0.58);
-                addNote(nextPivot + 4, 0.80, 0.56, 0.54);
-                addNote(nextPivot + 7, 0.86, 0.60, 0.58);
-              }
+              const bpm = Math.max(40, nextTr.adaptedBpm || nextTr.bpm || 120);
+              const generated = createInterlude({
+                previous: tr.notes, next: nextTr.notes, duration: effectiveGap,
+                bpm, style: styleId, mood: bridgeMood,
+              });
+              generated.forEach(n => {
+                const note = { ...n, time: bridgeStart + n.time };
+                bridgeNotes.push(note);
+                merged.push(note);
+              });
             }
 
             state.medleySegments.push({
@@ -1959,6 +1925,7 @@
               ${timeBadge}
             </div>
             <div class="flex items-center gap-1 shrink-0">
+              ${state.combineMode === 'concat' ? `<button type="button" data-final="${idx}" ${f.excluded ? 'disabled' : ''} class="px-2 py-0.5 rounded text-[10px] font-bold ${state.finalTrack === f ? 'bg-amber-500 text-slate-950' : 'bg-studio-800 text-amber-200'}">${state.finalTrack === f ? '★ ラスト指定中' : 'ラストに指定'}</button>` : ''}
               <button type="button" data-toggle-ex="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">${f.excluded ? '戻す' : '外す'}</button>
               <button type="button" data-move-up="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">↑</button>
               <button type="button" data-move-down="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">↓</button>
@@ -1985,6 +1952,11 @@
           </div>
         `;
 
+        row.querySelector(`[data-final="${idx}"]`)?.addEventListener('click', () => {
+          state.finalTrack = state.finalTrack === f ? null : f;
+          rebuildCombinedNotes();
+          showToast(state.finalTrack ? '最後の曲を指定しました' : 'ラスト指定を解除しました');
+        });
         row.querySelector(`[data-toggle-ex="${idx}"]`)?.addEventListener('click', () => {
           state.loadedFiles[idx].excluded = !state.loadedFiles[idx].excluded;
           rebuildCombinedNotes();
@@ -2397,7 +2369,7 @@
       el.medleySmoothToggle.addEventListener('change', rebuildCombinedNotes);
       el.medleyBridgeToggle.addEventListener('change', rebuildCombinedNotes);
       el.medleyInterludeSecInput?.addEventListener('change', () => {
-        state.interludeDurationSec = Math.max(0.2, Math.min(5.0, parseFloat(el.medleyInterludeSecInput.value) || 0.7));
+        state.interludeDurationSec = Math.max(0.2, Math.min(16, parseFloat(el.medleyInterludeSecInput.value) || 3.0));
         el.medleyInterludeSecInput.value = state.interludeDurationSec.toFixed(1);
         rebuildCombinedNotes();
       });
@@ -2430,17 +2402,30 @@
 
       el.regenMedleyMoodBtn.addEventListener('click', () => {
         if (state.loadedFiles.length === 0) return;
-        state.moodSeed += 1;
-        const tempoChoices = [0.92, 0.96, 1.0, 1.05, 1.12];
+        state.moodSeed++;
+        keepFinalTrackLast();
+        const oldOrder = state.loadedFiles.slice();
+        const movable = state.loadedFiles.filter(f => f !== state.finalTrack || state.combineMode !== 'concat');
+        for (let i = movable.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [movable[i], movable[j]] = [movable[j], movable[i]];
+        }
+        if (movable.length > 1 && movable.every((f, i) => f === oldOrder[i])) {
+          movable.push(movable.shift());
+        }
+        state.loadedFiles = movable.concat(state.combineMode === 'concat' && state.finalTrack ? [state.finalTrack] : []);
+        const tempoChoices = [0.82, 0.88, 0.94, 1.06, 1.14, 1.22];
         state.loadedFiles.forEach((f, idx) => {
           f.recommendedPresetId = recommendPresetForTrack(f, idx, state.moodSeed * 2 + idx);
-          const scale = tempoChoices[(state.moodSeed + idx * 2) % tempoChoices.length];
+          const oldBpm = Math.round((f.bpm || 120) * (f.customTempoScale || 1));
+          const options = tempoChoices.filter(v => Math.round((f.bpm || 120) * v) !== oldBpm);
+          const scale = options[Math.floor(Math.random() * options.length)];
           f.customTempoScale = scale;
           f.adaptedBpm = Math.round((f.bpm || 120) * scale);
         });
         if (el.medleyPerTrackAutoPresetToggle) el.medleyPerTrackAutoPresetToggle.checked = true;
         rebuildCombinedNotes();
-        showToast('別の雰囲気（曲別アレンジ＆BPM）で再生成しました');
+        showToast('曲順・BPM・アレンジを再生成しました（ラスト指定を保持）');
       });
 
       el.autoPresetAllMedleyBtn.addEventListener('click', () => {

@@ -1,0 +1,2557 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Piano Arranger" />
+  <meta name="theme-color" content="#070b14" />
+  <link id="faviconLink" rel="icon" type="image/png" />
+  <link id="appleTouchIconLink" rel="apple-touch-icon" />
+  <title>ピアノアレンジャー v11 | OSS Grand Piano & 56 Arrangements</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            studio: {
+              950: '#070b14',
+              900: '#0d1424',
+              850: '#121b30',
+              800: '#1a2540',
+              700: '#273659',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'Hiragino Sans', 'Meiryo', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <script src="https://unpkg.com/@tonejs/midi@2.0.28/build/Midi.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background: radial-gradient(circle at 20% 0%, #131d38 0%, #070b14 55%);
+      color: #f1f5f9;
+      font-family: 'Inter', 'Hiragino Sans', 'Meiryo', sans-serif;
+      padding-top: env(safe-area-inset-top);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0d1424; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #273659; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4f82; }
+
+    .piano-scroll {
+      overflow-x: auto;
+      overflow-y: hidden;
+      background: #050811;
+      border-top: 2px solid #f59e0b;
+    }
+    .piano-keys-wrapper {
+      position: relative;
+      display: flex;
+      height: 112px;
+      min-width: 1040px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .white-key {
+      position: relative;
+      flex: 1 0 20px;
+      height: 100%;
+      background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 92%, #cbd5e1 100%);
+      border: 1px solid #94a3b8;
+      border-radius: 0 0 4px 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 4px;
+      font-size: 9px;
+      color: #475569;
+      font-weight: 700;
+      transition: background 0.06s ease, box-shadow 0.06s ease;
+    }
+    .white-key.active {
+      background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+      color: #0f172a;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.9), inset 0 -2px 6px rgba(180, 83, 9, 0.45);
+    }
+    .black-key {
+      position: absolute;
+      top: 0;
+      width: 13px;
+      height: 66%;
+      background: linear-gradient(180deg, #1e293b 0%, #090d16 85%, #020617 100%);
+      border: 1px solid #334155;
+      border-radius: 0 0 4px 4px;
+      z-index: 10;
+      cursor: pointer;
+      transform: translateX(-50%);
+      transition: background 0.06s ease, box-shadow 0.06s ease;
+    }
+    .black-key.active {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.95);
+    }
+
+    canvas#pianoRollCanvas {
+      display: block;
+      width: 100%;
+      height: 290px;
+      background: linear-gradient(180deg, #050811 0%, #0b1222 100%);
+    }
+
+    .preset-card.active {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.25) 0%, rgba(217, 119, 6, 0.14) 100%);
+      border-color: #f59e0b;
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45);
+    }
+    .drop-active {
+      border-color: #38bdf8 !important;
+      background: rgba(14, 165, 233, 0.12) !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased pb-12">
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-studio-950/85 border-b border-studio-800">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="appIconBadge" class="w-11 h-11 rounded-2xl overflow-hidden shadow-lg shadow-sky-950/60 border border-white/15 shrink-0">
+          <svg id="appIconSvg" viewBox="0 0 120 120" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Piano Arranger アイコン">
+            <defs>
+              <linearGradient id="paBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#1d70b8" />
+                <stop offset="55%" stop-color="#2c2473" />
+                <stop offset="100%" stop-color="#140d38" />
+              </linearGradient>
+              <linearGradient id="paSheetGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#fff4d2" />
+                <stop offset="65%" stop-color="#f7ebd2" />
+                <stop offset="100%" stop-color="#d8c8f0" />
+              </linearGradient>
+              <linearGradient id="paWhiteKey" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffffff" />
+                <stop offset="85%" stop-color="#e5e9f2" />
+                <stop offset="100%" stop-color="#b8c2d6" />
+              </linearGradient>
+              <linearGradient id="paBlackKey" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#4b5563" />
+                <stop offset="55%" stop-color="#1f2937" />
+                <stop offset="100%" stop-color="#090d16" />
+              </linearGradient>
+              <linearGradient id="paPencilWood" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#fcd34d" />
+                <stop offset="100%" stop-color="#d97706" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="120" height="120" fill="url(#paBgGrad)" />
+            <path d="M22 28 Q52 14 82 26 L86 76 Q54 64 24 78 Z" fill="#c7d2fe" opacity="0.75" />
+            <path d="M28 24 Q60 12 94 26 L92 84 Q60 70 28 84 Z" fill="url(#paSheetGrad)" stroke="#d6c39c" stroke-width="1.2" />
+            <g stroke="#b89f78" stroke-width="1.1" fill="none" opacity="0.75">
+              <line x1="34" y1="30" x2="88" y2="33" />
+              <line x1="34" y1="34" x2="88" y2="37" />
+              <line x1="34" y1="38" x2="88" y2="41" />
+              <line x1="34" y1="42" x2="88" y2="45" />
+            </g>
+            <g fill="#5c3a18" opacity="0.85">
+              <ellipse cx="56" cy="36" rx="3.4" ry="2.4" transform="rotate(-18 56 36)" />
+              <line x1="59.2" y1="35.5" x2="59.2" y2="25" stroke="#5c3a18" stroke-width="1.3" />
+              <ellipse cx="67" cy="34" rx="3.4" ry="2.4" transform="rotate(-18 67 34)" />
+              <line x1="70.2" y1="33.5" x2="70.2" y2="23" stroke="#5c3a18" stroke-width="1.3" />
+              <ellipse cx="77" cy="36" rx="3.4" ry="2.4" transform="rotate(-18 77 36)" />
+              <line x1="80.2" y1="35.5" x2="80.2" y2="25" stroke="#5c3a18" stroke-width="1.3" />
+              <line x1="59.2" y1="25" x2="80.2" y2="25" stroke="#5c3a18" stroke-width="2" />
+            </g>
+            <path d="M40 66 C35 66 33 61 36 56 C39 51 45 53 45 59 C45 66 38 71 38 43 C38 33 43 27 45 27 C47 27 48 32 45 38 C42 45 39 55 41 69" fill="none" stroke="#3b1e08" stroke-width="2.4" stroke-linecap="round" />
+            <text x="61" y="57" text-anchor="middle" fill="#231205" font-size="13.5" font-style="italic" font-weight="800" font-family="Georgia, 'Times New Roman', serif">Piano Arranger</text>
+            <path d="M45 63 Q62 59 79 62" fill="none" stroke="#9a5b13" stroke-width="1.6" stroke-linecap="round" />
+            <g stroke="#b89f78" stroke-width="1.1" fill="none" opacity="0.7">
+              <line x1="48" y1="69" x2="88" y2="71" />
+              <line x1="48" y1="73" x2="88" y2="75" />
+            </g>
+            <g>
+              <rect x="6" y="76" width="18" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+              <rect x="25" y="76" width="18" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+              <rect x="44" y="76" width="18" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+              <rect x="63" y="76" width="18" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+              <rect x="82" y="76" width="18" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+              <rect x="101" y="76" width="13" height="44" rx="3" fill="url(#paWhiteKey)" stroke="#94a3b8" stroke-width="1" />
+            </g>
+            <g>
+              <rect x="18" y="74" width="11" height="27" rx="2.5" fill="url(#paBlackKey)" stroke="#0f172a" stroke-width="1" />
+              <rect x="38" y="74" width="11" height="27" rx="2.5" fill="url(#paBlackKey)" stroke="#0f172a" stroke-width="1" />
+              <rect x="76" y="74" width="11" height="27" rx="2.5" fill="url(#paBlackKey)" stroke="#0f172a" stroke-width="1" />
+              <rect x="95" y="74" width="11" height="27" rx="2.5" fill="url(#paBlackKey)" stroke="#0f172a" stroke-width="1" />
+            </g>
+            <g transform="translate(96, 54) rotate(32)">
+              <rect x="-4" y="-22" width="8" height="24" rx="1.5" fill="url(#paPencilWood)" stroke="#92400e" stroke-width="0.8" />
+              <polygon points="-4,2 4,2 0,11" fill="#fde68a" stroke="#92400e" stroke-width="0.7" />
+              <polygon points="-1.4,7.5 1.4,7.5 0,11" fill="#1e293b" />
+            </g>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">ピアノアレンジャー</h1>
+          <p class="text-[11px] text-slate-400">88鍵フルピアノ / 56種アレンジ / 解析AI / メドレーAI構成</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="audioStatusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+          ● 内蔵音源準備OK
+        </span>
+        <button id="testSoundBtn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold transition-all active:scale-95">
+          🔊 テスト音を鳴らす
+        </button>
+        <button id="exportMidiBtn" type="button" class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-200 text-xs font-bold transition-all active:scale-95">
+          💾 MIDI保存
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+
+    <!-- 上段：単体MIDI / 結合・メドレー / 再生コントロール -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div id="singleDropZone" class="lg:col-span-4 rounded-2xl border-2 border-dashed border-studio-700 hover:border-amber-400/70 bg-studio-900/70 p-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all">
+        <input id="singleFileInput" type="file" accept=".mid,.midi" class="hidden" />
+        <div class="text-2xl mb-1">🎹</div>
+        <div class="text-sm font-bold text-white">1曲を読み込み（入れ替え）</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">.mid / .midi をドロップ or クリック</div>
+        <div id="currentTrackLabel" class="mt-2 text-xs font-bold text-amber-300 truncate max-w-full">デモ曲：きらきら星</div>
+      </div>
+
+      <div id="medleyDropZone" class="lg:col-span-4 rounded-2xl border-2 border-dashed border-sky-500/40 hover:border-sky-400 bg-studio-900/70 p-4 flex flex-col items-center justify-center text-center transition-all">
+        <input id="multiFileInput" type="file" accept=".mid,.midi" multiple class="hidden" />
+        <div class="text-2xl mb-1">📂</div>
+        <div class="text-sm font-bold text-sky-200">結合 / メドレーに追加（上限なし）</div>
+        <div class="flex flex-wrap items-center justify-center gap-2 mt-2">
+          <button id="addFilesBtn" type="button" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/40 text-sky-200 text-xs font-bold">
+            ➕ ファイルを追加
+          </button>
+          <select id="combineModeSelect" class="bg-studio-950 border border-studio-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+            <option value="concat">後ろに連結（メドレー）</option>
+            <option value="layer">重ねて結合（ミックス）</option>
+          </select>
+          <button id="clearQueueBtn" type="button" class="hidden px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-xs font-bold">
+            クリア
+          </button>
+        </div>
+        <div id="loadedFilesBadge" class="mt-2 text-[11px] text-slate-400 font-semibold">結合リスト: 0 曲</div>
+      </div>
+
+      <div class="lg:col-span-4 rounded-2xl bg-studio-900/80 border border-studio-800 p-4 flex flex-col justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-400 font-semibold">デモ曲:</span>
+          <button id="demoTwinkleBtn" type="button" class="px-2.5 py-1 rounded-full bg-studio-800 hover:bg-studio-700 border border-studio-700 text-xs font-bold text-slate-200">⭐ きらきら星</button>
+          <button id="demoCanonBtn" type="button" class="px-2.5 py-1 rounded-full bg-studio-800 hover:bg-studio-700 border border-studio-700 text-xs font-bold text-slate-200">🎻 カノン進行</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="restartBtn" type="button" class="px-3 py-2 rounded-xl bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-200 text-xs font-bold">
+            ⏮ 最初から
+          </button>
+          <button id="playBtn" type="button" class="flex-1 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20">
+            ▶ 再生
+          </button>
+          <button id="stopBtn" type="button" class="px-3 py-2 rounded-xl bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-200 text-xs font-bold">
+            ■ 停止
+          </button>
+          <button id="recordBtn" type="button" class="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/50 text-rose-200 text-xs font-bold transition-all active:scale-95">
+            ⏺ 録画
+          </button>
+        </div>
+        <div id="recordingStatus" class="hidden text-[11px] font-bold text-rose-300 flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+          <span>録画中...（映像＋音声をWebM形式で記録中）</span>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+          <span id="currentTimeLabel">0:00</span>
+          <input id="seekBar" type="range" min="0" max="100" step="0.1" value="0" class="flex-1 accent-amber-500 cursor-pointer" />
+          <span id="totalTimeLabel">0:00</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中段：タブ切替 ＋ 9項目パラメーター -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div class="xl:col-span-8 rounded-2xl bg-studio-900/80 border border-studio-800 p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 bg-studio-950 p-1 rounded-xl border border-studio-800">
+            <button id="tabPresetsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all">
+              🎹 アレンジ一覧 (56種)
+            </button>
+            <button id="tabAnalyzeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition-all">
+              🔍 解析アレンジ (最大10選)
+            </button>
+            <button id="tabMedleyBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition-all">
+              🎵 メドレーAI構成
+            </button>
+            <button id="tabTermsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition-all">
+              📜 利用規約/クレジット
+            </button>
+          </div>
+          <span id="noteCountBadge" class="text-xs px-2.5 py-1 rounded-full bg-studio-950 border border-studio-800 text-sky-300 font-mono font-bold">0 ノート</span>
+        </div>
+
+        <!-- タブ1：56種アレンジ -->
+        <div id="tabPresetsPanel" class="space-y-3">
+          <div id="presetGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[300px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- タブ2：解析アレンジ（最大10選） -->
+        <div id="tabAnalyzePanel" class="hidden space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-studio-950/70 p-3 rounded-xl border border-studio-800">
+            <div class="text-xs text-slate-300 font-semibold">
+              🤖 BPM・音密度・音域・ダイナミクス・長短調から最適なアレンジを最大10案提案
+            </div>
+            <button id="reanalyzeBtn" type="button" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold">
+              🔄 再解析（別の10案）
+            </button>
+          </div>
+          <div id="analysisMetrics" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+          <div id="analysisRecommendations" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- タブ3：メドレーAI構成 -->
+        <div id="tabMedleyPanel" class="hidden space-y-3">
+          <div id="medleyTabDropZone" class="rounded-xl border-2 border-dashed border-sky-500/40 hover:border-sky-400 bg-sky-950/20 px-4 py-3 text-center cursor-pointer transition-all">
+            <div class="text-xs font-bold text-sky-200">📂 ここにMIDIを複数ドロップしてメドレーに追加（上限なし）</div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-studio-950/70 p-3 rounded-xl border border-studio-800">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-slate-200">
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="medleySmoothToggle" type="checkbox" checked class="accent-amber-500" />
+                <span>自然なフェード＆余韻つなぎ</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="medleyBridgeToggle" type="checkbox" checked class="accent-amber-500" />
+                <span>音楽的ブリッジ（解決アルペジオ）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="medleyPerTrackAutoPresetToggle" type="checkbox" checked class="accent-sky-400" />
+                <span>曲ごとの自動おすすめアレンジを反映</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixAutoKeySyncToggle" type="checkbox" checked class="accent-fuchsia-400" />
+                <span>ミックス自動キー合わせ</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixAutoBpmSyncToggle" type="checkbox" checked class="accent-fuchsia-400" />
+                <span>ミックス自動BPM合わせ</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="mixSmartSeparateToggle" type="checkbox" checked class="accent-emerald-400" />
+                <span>ミックス自然化（音域分離・被り軽減）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="preserveOriginalMixToggle" type="checkbox" checked class="accent-cyan-400" />
+                <span>原曲の音をすべて保持（どの曲か分かりやすく）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="soloPlayableToggle" type="checkbox" class="accent-amber-400" />
+                <span>ソロでも弾けるように整理（同時発音＆音域最適化）</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input id="medleyTimeFitToggle" type="checkbox" class="accent-emerald-400" />
+                <span>目標秒数に合わせて途中カット＆配分</span>
+              </label>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] text-slate-300">目標:</span>
+                <input id="medleyTargetSecondsInput" type="number" min="10" max="1200" step="5" value="60" class="w-16 bg-studio-900 border border-studio-700 rounded px-1.5 py-0.5 text-xs font-mono text-amber-300" />
+                <span class="text-[11px] text-slate-400">秒</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="aiSortMedleyBtn" type="button" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold">
+                ✨ AIおすすめ順＋曲別自動アレンジ
+              </button>
+              <button id="regenMedleyMoodBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/35 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold">
+                🎲 別雰囲気で再生成
+              </button>
+              <button id="autoPresetAllMedleyBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold">
+                🎹 曲単位で再提案
+              </button>
+            </div>
+          </div>
+          <div id="medleyListContainer" class="space-y-2 max-h-[270px] overflow-y-auto pr-1"></div>
+          <div id="medleyInterludePanel" class="space-y-2 bg-studio-950/85 border border-studio-800 rounded-xl p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-amber-300">🎼 曲間・間奏ビュー＆個別編集（時間単位・パターン変更）</div>
+              <div class="flex items-center gap-1.5 text-[11px] text-slate-300">
+                <span>間奏の長さ:</span>
+                <input id="medleyInterludeSecInput" type="number" min="0.2" max="16" step="0.1" value="3.0" class="w-16 bg-studio-900 border border-studio-700 rounded px-1.5 py-0.5 text-xs font-mono text-amber-300" />
+                <span class="text-slate-400">秒/箇所</span>
+              </div>
+            </div>
+            <div id="medleyInterludeList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
+              <div class="text-slate-400">メドレーに2曲以上あると、曲間の間奏がここに表示されます。</div>
+            </div>
+          </div>
+          <div id="medleyNowPlayingBanner" class="hidden text-xs font-bold px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 flex items-center justify-between gap-2">
+            <span id="medleyNowPlayingText">♪ 再生待機中</span>
+            <span id="medleyNowPlayingTime" class="font-mono text-[11px] text-amber-300">0:00.0</span>
+          </div>
+          <div id="medleyScheduleSummary" class="text-[11px] text-slate-300 bg-studio-950/80 border border-studio-800 rounded-xl px-3 py-2 font-mono"></div>
+        </div>
+
+        <!-- タブ4：利用規約 / クレジット -->
+        <div id="tabTermsPanel" class="hidden space-y-3 text-xs text-slate-300 leading-relaxed max-h-[420px] overflow-y-auto pr-1">
+          <div class="p-3.5 rounded-xl bg-studio-950/80 border border-studio-800 space-y-2">
+            <h3 class="text-sm font-extrabold text-amber-300">📜 利用規約</h3>
+            <p>本アプリ「ピアノアレンジャー」は、MIDIファイルの閲覧・アレンジ・試聴・録画を目的としたWebツールです。以下の条件に同意のうえご利用ください。</p>
+            <ul class="list-disc pl-5 space-y-1 text-slate-300">
+              <li><strong class="text-white">YouTube・Twitch・SNS等への配信・動画投稿について：</strong>本ツールを使用して生成・録画した映像および音声は、<strong class="text-emerald-300">収益化の有無を問わず、YouTube・Twitch・TikTok・X（旧Twitter）等での配信・動画投稿にご利用いただけます。</strong></li>
+              <li><strong class="text-white">著作権に関する注意：</strong>読み込むMIDIデータ自体の著作権（作曲者・編曲者・権利元）はそれぞれの権利者に帰属します。配信・投稿時はご自身で権利関係をご確認いただくか、著作権フリー／自作／許諾済みの楽曲をご使用ください。</li>
+              <li><strong class="text-white">クレジット表記：</strong>任意（推奨）です。概要欄等に「Piano Arranger / Salamander Grand Piano」等と記載いただけると幸いです。</li>
+              <li><strong class="text-white">免責事項：</strong>本ツールの利用により生じたトラブル・損害等について、制作者は一切の責任を負いません。</li>
+            </ul>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-studio-950/80 border border-studio-800 space-y-2">
+            <h3 class="text-sm font-extrabold text-sky-300">🎬 録画機能について</h3>
+            <p>再生コントロールの「<strong class="text-rose-300">⏺ 録画</strong>」ボタンを押すと、ピアノロールの映像と再生中の音声をブラウザ内で結合し、<strong>WebM形式</strong>で自動保存します（録画停止時にダウンロードが開始されます）。</p>
+            <p class="text-[11px] text-slate-400">※ブラウザや端末環境によっては音声の収録に制限がある場合があります。Chrome / Edge 等のPCブラウザを推奨します。</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-studio-950/80 border border-studio-800 space-y-2">
+            <h3 class="text-sm font-extrabold text-emerald-300">✨ クレジット（使用OSS・音源）</h3>
+            <ul class="list-disc pl-5 space-y-1 text-slate-300">
+              <li><strong>Salamander Grand Piano</strong>（Alexander Holm氏 / CC BY 3.0）</li>
+              <li><strong>Tone.js</strong>（Web Audio フレームワーク / MIT License）</li>
+              <li><strong>@tonejs/midi</strong>（MIDIパーサー・ライター / MIT License）</li>
+              <li><strong>Tailwind CSS</strong>（スタイリング / MIT License）</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：9項目パラメーター微調整 -->
+      <div class="xl:col-span-4 rounded-2xl bg-studio-900/80 border border-studio-800 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">🎛 パラメーター微調整（9項目）</h2>
+          <div class="flex items-center gap-1.5">
+            <button id="autoAdaptParamsBtn" type="button" class="text-[11px] px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 font-bold">自動適応</button>
+            <button id="resetParamsBtn" type="button" class="text-[11px] px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-slate-300">リセット</button>
+          </div>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <div class="flex justify-between items-center gap-2 mb-0.5">
+              <span class="text-slate-300">テンポ倍率（上限なし）</span>
+              <div class="flex items-center gap-1">
+                <span id="tempoVal" class="font-mono text-amber-300">1.00x</span>
+                <input id="tempoDirectInput" type="number" min="0.05" step="0.25" value="1.00" aria-label="テンポ倍率を直接入力" class="w-20 bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-amber-300 text-right" />
+              </div>
+            </div>
+            <input id="tempoSlider" type="range" min="0.1" max="50" step="0.05" value="1.0" class="w-full accent-amber-500" />
+            <div class="flex items-center gap-1 mt-1">
+              <button type="button" data-tempo-quick="1.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">1x</button>
+              <button type="button" data-tempo-quick="2.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">2x</button>
+              <button type="button" data-tempo-quick="5.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">5x</button>
+              <button type="button" data-tempo-quick="10.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">10x</button>
+              <button type="button" data-tempo-quick="25.0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-mono text-slate-300">25x</button>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">移調 (トランスポーズ)</span><span id="transposeVal" class="font-mono text-amber-300">0</span></div>
+            <input id="transposeSlider" type="range" min="-12" max="12" step="1" value="0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">強弱 (ベロシティ)</span><span id="velocityVal" class="font-mono text-amber-300">100%</span></div>
+            <input id="velocitySlider" type="range" min="0.3" max="1.6" step="0.05" value="1.0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">音の長さ (サスティン)</span><span id="lengthVal" class="font-mono text-amber-300">1.00x</span></div>
+            <input id="lengthSlider" type="range" min="0.3" max="2.2" step="0.05" value="1.0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">ヒューマナイズ (揺らぎ)</span><span id="humanizeVal" class="font-mono text-amber-300">0%</span></div>
+            <input id="humanizeSlider" type="range" min="0" max="100" step="5" value="0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">低音強調 (ベース)</span><span id="bassBoostVal" class="font-mono text-amber-300">0%</span></div>
+            <input id="bassBoostSlider" type="range" min="0" max="100" step="5" value="0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">高音キラキラ (スパークル)</span><span id="sparkleVal" class="font-mono text-amber-300">0%</span></div>
+            <input id="sparkleSlider" type="range" min="0" max="100" step="5" value="0" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">リバーブ (響き)</span><span id="reverbVal" class="font-mono text-amber-300">25%</span></div>
+            <input id="reverbSlider" type="range" min="0" max="100" step="5" value="25" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-0.5"><span class="text-slate-300">マスター音量</span><span id="volumeVal" class="font-mono text-amber-300">80%</span></div>
+            <input id="volumeSlider" type="range" min="0" max="100" step="5" value="80" class="w-full accent-amber-500" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 下段：ピアノロール ＋ 88鍵フルピアノ -->
+    <section class="rounded-2xl overflow-hidden border border-studio-800 bg-studio-950 shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-2 bg-studio-900 border-b border-studio-800 text-xs">
+        <span class="font-bold text-slate-300">ピアノロール（鍵盤接触時の発光・スパーク対応）</span>
+        <label class="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+          <input id="glowEffectToggle" type="checkbox" checked class="accent-amber-500" />
+          <span>✨ 接触発光エフェクト</span>
+        </label>
+      </div>
+      <canvas id="pianoRollCanvas"></canvas>
+      <div class="piano-scroll">
+        <div id="pianoKeyboard" class="piano-keys-wrapper"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-studio-800 border border-amber-500/40 text-xs font-bold text-white shadow-xl opacity-0 pointer-events-none transition-all duration-300"></div>
+
+  <script>
+    const MIN_MIDI = 21;
+    const MAX_MIDI = 108;
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
+
+    const PRESET_LIST = [
+      { id: 'original', name: 'オリジナル', desc: '原曲そのまま' },
+      { id: 'solo_simple', name: 'ソロ・シンプル', desc: 'メロディ中心に整理' },
+      { id: 'ballad_arp', name: 'バラード風', desc: '優しいアルペジオ伴奏' },
+      { id: 'octave_thick', name: 'オクターブ厚め', desc: '力強い重厚な響き' },
+      { id: 'swing_jazz', name: 'スウィング・ジャズ', desc: '跳ねるリズム感' },
+      { id: 'black_midi', name: '真っ黒（超絶技巧）', desc: '高密度オクターブ＆連打' },
+      { id: 'black_extreme', name: '漆黒（カオス連打）', desc: '限界突破の高速装飾' },
+      { id: 'jazz_7th', name: 'ジャズ7th和音', desc: 'おしゃれな7度追加' },
+      { id: 'jazz_9th', name: 'ジャズ9thテンション', desc: '浮遊感ある高級和音' },
+      { id: 'harmony_3rd', name: '3度ハモリ', desc: '甘く美しい二重奏' },
+      { id: 'harmony_6th', name: '6度ハモリ', desc: '温かみのある広がり' },
+      { id: 'power_chord', name: 'パワーコード', desc: 'ロック風の5度＋8度' },
+      { id: 'ragtime', name: 'ラグタイム風', desc: '軽快な跳躍感' },
+      { id: 'waltz', name: 'ワルツ3拍子風', desc: '優雅な揺らぎ' },
+      { id: 'bossanova', name: 'ボサノバ風', desc: '洗練されたシンコペーション' },
+      { id: 'tremolo', name: 'クラシック・トレモロ', desc: 'ドラマチックな細かな連打' },
+      { id: 'minimal', name: 'ミニマル音楽風', desc: '反復する透明な響き' },
+      { id: 'music_box', name: 'オルゴール風', desc: '超高音のキラキラ演奏' },
+      { id: 'lullaby', name: '子守唄アレンジ', desc: '静かで柔らかい音色' },
+      { id: 'cinematic', name: '映画サントラ風', desc: '壮大な低音＋高音' },
+      { id: 'church_organ', name: 'パイプオルガン風', desc: '長く響く荘厳な和音' },
+      { id: 'staccato', name: 'スタッカート軽快', desc: '短く弾むタッチ' },
+      { id: 'legato_dream', name: 'レガート夢見心地', desc: '長く滑らかに重ねる' },
+      { id: 'broken_chord', name: '分散和音キラキラ', desc: '音を少しずつずらす' },
+      { id: 'octave_bass', name: '重低音ベース強化', desc: '左手に迫力のオクターブ' },
+      { id: 'high_sparkle', name: '高音スパークル', desc: '右手に繊細な高音装飾' },
+      { id: 'minor_mood', name: '哀愁マイナー風', desc: '切ない短調ニュアンス' },
+      { id: 'major_bright', name: '明るくハッピー', desc: '爽やかな長調の響き' },
+      { id: 'echo_delay', name: 'エコー・やまびこ', desc: '残響のように追いかける' },
+      { id: 'canon_style', name: 'カノン風対位法', desc: '追唱するポリフォニー' },
+      { id: 'anime_epic', name: 'アニソン疾走風', desc: '厚みと勢いある伴奏' },
+      { id: 'jpop_ballad', name: 'J-POPバラード', desc: '歌心に寄り添う和音' },
+      { id: 'city_pop', name: 'シティポップ風', desc: '都会的な7th・9th' },
+      { id: 'lofi_chill', name: 'Lo-Fiチル', desc: '少しずらした温かい音' },
+      { id: 'ambient_space', name: 'アンビエント宇宙', desc: '広く溶け合う余韻' },
+      { id: 'bossa_chill', name: 'カフェボサ', desc: '落ち着いた軽やかさ' },
+      { id: 'nocturne', name: 'ノクターン（夜想曲）', desc: 'ショパン風の抒情性' },
+      { id: 'etude_fast', name: 'エチュード風', desc: '華麗な高速アルペジオ' },
+      { id: 'march', name: 'マーチ（行進曲）', desc: '力強く揃ったリズム' },
+      { id: 'tango', name: 'タンゴ情熱風', desc: 'キレのあるアクセント' },
+      { id: 'baroque', name: 'バロック装飾', desc: 'チェンバロ風の細かい装飾' },
+      { id: 'impressionist', name: '印象派（ドビュッシー風）', desc: '曖昧で美しい重なり' },
+      { id: 'romantic', name: 'ロマン派ドラマ', desc: '豊かな強弱と広がり' },
+      { id: 'blues_feel', name: 'ブルース風', desc: '渋いブルーノート感' },
+      { id: 'gospel', name: 'ゴスペル厚め', desc: '魂のこもった重厚和音' },
+      { id: 'neo_soul', name: 'ネオソウル', desc: '滑らかで複雑なコード' },
+      { id: 'funk_piano', name: 'ファンク・キレ味', desc: 'タイトで躍動的な音' },
+      { id: 'house_piano', name: 'ハウスピアノ', desc: '明るく弾むクラブ和音' },
+      { id: 'game_rpg', name: 'RPGフィールド風', desc: '冒険心をくすぐる響き' },
+      { id: 'game_boss', name: 'ボス戦超迫力', desc: '低音連打＆不穏な厚み' },
+      { id: 'harp_gliss', name: 'ハープ風グリッサンド', desc: '流れるような分散和音' },
+      { id: 'bell_chime', name: 'チャイム・鐘の響き', desc: '澄み渡る高音5度' },
+      { id: 'duet_4hands', name: '連弾（4手）風', desc: '圧倒的な音域の広さ' },
+      { id: 'whisper', name: 'ささやきピアニッシモ', desc: '極上の繊細さ' },
+      { id: 'grand_finale', name: 'グランドフィナーレ', desc: '壮麗なクライマックス' },
+      { id: 'crystal_drop', name: 'クリスタルドロップ', desc: '透明感ある粒立ち' },
+    ];
+
+    const state = {
+      loadedFiles: [],
+      combineMode: 'concat',
+      originalNotes: [],
+      medleySegments: [],
+      arrangedNotes: [],
+      baseBpm: 120,
+      duration: 0,
+      totalDuration: 0,
+      interludeDurationSec: 3.0,
+      finalTrack: null,
+      interludeStyles: {}, // { [bridgeIndex]: 'resolve_arp' | 'sparkle_gliss' | 'bass_octave' | 'waltz_lilting' | 'soft_linger' }
+      activePreset: 'original',
+      activePresetId: 'original',
+      analysisCycle: 0,
+      moodSeed: 0,
+      isPlaying: false,
+      playStartToneTime: 0,
+      pauseOffset: 0,
+      currentTime: 0,
+      scheduledIndex: 0,
+      schedulerTimer: null,
+      rafId: null,
+      audioReady: false,
+      samplerReady: false,
+      sampler: null,
+      fallbackSynth: null,
+      reverb: null,
+      volume: null,
+      activeKeys: new Map(),
+      particles: [],
+      keyElements: new Map(),
+      isRecording: false,
+      mediaRecorder: null,
+      recordedChunks: [],
+      recordStream: null,
+    };
+
+    const el = {};
+    function cacheElements() {
+      const ids = [
+        'audioStatusBadge', 'testSoundBtn', 'exportMidiBtn',
+        'singleDropZone', 'singleFileInput', 'currentTrackLabel',
+        'medleyDropZone', 'multiFileInput', 'addFilesBtn', 'combineModeSelect', 'clearQueueBtn', 'loadedFilesBadge',
+        'demoTwinkleBtn', 'demoCanonBtn', 'restartBtn', 'playBtn', 'stopBtn', 'recordBtn', 'recordingStatus',
+        'currentTimeLabel', 'totalTimeLabel', 'seekBar',
+        'tabPresetsBtn', 'tabAnalyzeBtn', 'tabMedleyBtn', 'tabTermsBtn',
+        'tabPresetsPanel', 'tabAnalyzePanel', 'tabMedleyPanel', 'tabTermsPanel',
+        'presetGrid', 'noteCountBadge',
+        'reanalyzeBtn', 'analysisMetrics', 'analysisRecommendations',
+        'medleyTabDropZone', 'medleySmoothToggle', 'medleyBridgeToggle',
+        'medleyPerTrackAutoPresetToggle', 'mixAutoKeySyncToggle', 'mixAutoBpmSyncToggle',
+        'mixSmartSeparateToggle', 'preserveOriginalMixToggle', 'soloPlayableToggle',
+        'medleyTimeFitToggle', 'medleyTargetSecondsInput',
+        'aiSortMedleyBtn', 'regenMedleyMoodBtn', 'autoPresetAllMedleyBtn',
+        'medleyListContainer', 'medleyInterludeSecInput', 'medleyInterludeList', 'medleyScheduleSummary',
+        'medleyNowPlayingBanner', 'medleyNowPlayingText', 'medleyNowPlayingTime',
+        'autoAdaptParamsBtn', 'resetParamsBtn',
+        'tempoSlider', 'tempoVal', 'tempoDirectInput', 'transposeSlider', 'transposeVal',
+        'velocitySlider', 'velocityVal', 'lengthSlider', 'lengthVal',
+        'humanizeSlider', 'humanizeVal', 'bassBoostSlider', 'bassBoostVal',
+        'sparkleSlider', 'sparkleVal', 'reverbSlider', 'reverbVal',
+        'volumeSlider', 'volumeVal',
+        'glowEffectToggle', 'pianoRollCanvas', 'pianoKeyboard', 'toastBox',
+      ];
+      ids.forEach(id => { el[id] = document.getElementById(id); });
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    function formatPreciseTime(sec) {
+      const s = Math.max(0, sec || 0);
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${rem}`;
+    }
+
+    function midiToNoteName(midi) {
+      const m = Math.max(MIN_MIDI, Math.min(MAX_MIDI, Math.round(midi)));
+      return `${NOTE_NAMES[m % 12]}${Math.floor(m / 12) - 1}`;
+    }
+
+    function isBlackKey(midi) {
+      return BLACK_PITCH_CLASSES.has(midi % 12);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      if (!el.toastBox) return;
+      el.toastBox.textContent = msg;
+      el.toastBox.classList.remove('opacity-0', 'pointer-events-none');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.toastBox.classList.add('opacity-0', 'pointer-events-none');
+      }, 2600);
+    }
+
+    function initAudioNodes() {
+      if (state.fallbackSynth) return;
+      state.volume = new Tone.Volume(-3).toDestination();
+      state.reverb = new Tone.Reverb({ decay: 2.8, wet: 0.25 }).connect(state.volume);
+      try {
+        const rawCtx = Tone.getContext().rawContext;
+        state.recordDest = rawCtx.createMediaStreamDestination();
+        state.volume.connect(state.recordDest);
+      } catch (e) {
+        console.warn('Record audio destination init skipped:', e);
+      }
+      state.fallbackSynth = new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.015, decay: 0.25, sustain: 0.35, release: 0.8 }
+      }).connect(state.reverb);
+
+      try {
+        state.sampler = new Tone.Sampler({
+          urls: {
+            A0: 'A0.mp3', C1: 'C1.mp3', 'D#1': 'Ds1.mp3', 'F#1': 'Fs1.mp3',
+            A1: 'A1.mp3', C2: 'C2.mp3', 'D#2': 'Ds2.mp3', 'F#2': 'Fs2.mp3',
+            A2: 'A2.mp3', C3: 'C3.mp3', 'D#3': 'Ds3.mp3', 'F#3': 'Fs3.mp3',
+            A3: 'A3.mp3', C4: 'C4.mp3', 'D#4': 'Ds4.mp3', 'F#4': 'Fs4.mp3',
+            A4: 'A4.mp3', C5: 'C5.mp3', 'D#5': 'Ds5.mp3', 'F#5': 'Fs5.mp3',
+            A5: 'A5.mp3', C6: 'C6.mp3', 'D#6': 'Ds6.mp3', 'F#6': 'Fs6.mp3',
+            A6: 'A6.mp3', C7: 'C7.mp3', 'D#7': 'Ds7.mp3', 'F#7': 'Fs7.mp3',
+            A7: 'A7.mp3', C8: 'C8.mp3'
+          },
+          release: 1.2,
+          baseUrl: 'https://tonejs.github.io/audio/salamander/',
+          onload: () => {
+            state.samplerReady = true;
+            if (el.audioStatusBadge) {
+              el.audioStatusBadge.textContent = '● Salamander Grand Piano 準備完了';
+            }
+          }
+        }).connect(state.reverb);
+      } catch (e) {
+        console.warn('Sampler load fallback:', e);
+      }
+    }
+
+    async function ensureAudioReady() {
+      initAudioNodes();
+      try {
+        await Tone.start();
+        if (Tone.context && Tone.context.state !== 'running') {
+          await Tone.context.resume();
+        }
+        state.audioReady = true;
+      } catch (e) {
+        console.warn('Audio unlock error:', e);
+      }
+    }
+
+    function playNote(midi, duration = 0.5, velocity = 0.75, when = undefined) {
+      initAudioNodes();
+      const noteName = midiToNoteName(midi);
+      const dur = Math.max(0.06, Math.min(8, duration));
+      const vel = Math.max(0.1, Math.min(1, velocity));
+      const inst = state.samplerReady && state.sampler ? state.sampler : state.fallbackSynth;
+      try {
+        inst.triggerAttackRelease(noteName, dur, when, vel);
+      } catch (e) {
+        // Ignore transient polyphony scheduling errors
+      }
+    }
+
+    function buildKeyboard() {
+      const container = el.pianoKeyboard;
+      if (!container) return;
+      container.innerHTML = '';
+      state.keyElements.clear();
+
+      let whiteIndex = 0;
+      const whitePositions = new Map();
+
+      for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
+        if (!isBlackKey(m)) {
+          const btn = document.createElement('div');
+          btn.className = 'white-key';
+          btn.dataset.midi = m;
+          if (m % 12 === 0 || m === 21) {
+            btn.textContent = midiToNoteName(m);
+          }
+          btn.addEventListener('pointerdown', async (e) => {
+            e.preventDefault();
+            await ensureAudioReady();
+            playNote(m, 0.7, 0.85);
+            highlightKey(m, 260);
+            spawnSparkAtMidi(m, '#f59e0b');
+          });
+          container.appendChild(btn);
+          state.keyElements.set(m, btn);
+          whitePositions.set(m, whiteIndex);
+          whiteIndex++;
+        }
+      }
+
+      const totalWhites = whiteIndex;
+      for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
+        if (isBlackKey(m)) {
+          const prevWhiteIdx = whitePositions.get(m - 1);
+          if (prevWhiteIdx === undefined) continue;
+          const leftPct = ((prevWhiteIdx + 1) / totalWhites) * 100;
+          const btn = document.createElement('div');
+          btn.className = 'black-key';
+          btn.style.left = `${leftPct}%`;
+          btn.dataset.midi = m;
+          btn.addEventListener('pointerdown', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            await ensureAudioReady();
+            playNote(m, 0.7, 0.85);
+            highlightKey(m, 260);
+            spawnSparkAtMidi(m, '#38bdf8');
+          });
+          container.appendChild(btn);
+          state.keyElements.set(m, btn);
+        }
+      }
+    }
+
+    function highlightKey(midi, ms = 220) {
+      const keyEl = state.keyElements.get(midi);
+      if (!keyEl) return;
+      keyEl.classList.add('active');
+      clearTimeout(state.activeKeys.get(midi));
+      const t = setTimeout(() => {
+        keyEl.classList.remove('active');
+      }, ms);
+      state.activeKeys.set(midi, t);
+    }
+
+    function midiToX(midi, canvasWidth) {
+      const norm = (midi - MIN_MIDI) / (MAX_MIDI - MIN_MIDI + 1);
+      return norm * canvasWidth;
+    }
+
+    function spawnSparkAtMidi(midi, color = '#f59e0b') {
+      if (!el.glowEffectToggle || !el.glowEffectToggle.checked) return;
+      const canvas = el.pianoRollCanvas;
+      if (!canvas) return;
+      const x = midiToX(midi, canvas.width) + (canvas.width / 88) * 0.5;
+      const y = canvas.height - 2;
+      for (let i = 0; i < 6; i++) {
+        state.particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 4.5,
+          vy: -(Math.random() * 4.5 + 1.8),
+          life: 1.0,
+          size: Math.random() * 3.5 + 1.8,
+          color,
+        });
+      }
+    }
+
+    function drawPianoRoll() {
+      const canvas = el.pianoRollCanvas;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
+        canvas.width = Math.max(300, Math.floor(rect.width));
+        canvas.height = 290;
+      }
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.lineWidth = 1;
+      for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
+        if (m % 12 === 0) {
+          const x = midiToX(m, W);
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+      }
+
+      const lookAheadSec = 3.2;
+      const nowT = state.currentTime;
+      const noteW = Math.max(3, W / 88);
+
+      for (let i = 0; i < state.arrangedNotes.length; i++) {
+        const n = state.arrangedNotes[i];
+        if (n.time > nowT + lookAheadSec) break;
+        if (n.time + n.duration < nowT - 0.1) continue;
+
+        const yBottom = H - ((n.time - nowT) / lookAheadSec) * H;
+        const nHeight = Math.max(6, (n.duration / lookAheadSec) * H);
+        const yTop = yBottom - nHeight;
+        const x = midiToX(n.midi, W);
+        const isBlack = isBlackKey(n.midi);
+        const isHit = n.time <= nowT && n.time + n.duration >= nowT;
+
+        ctx.fillStyle = isHit
+          ? (isBlack ? '#7dd3fc' : '#fde047')
+          : (isBlack ? '#0ea5e9' : '#f59e0b');
+        ctx.fillRect(x, yTop, noteW - 1, nHeight);
+
+        if (isHit && el.glowEffectToggle && el.glowEffectToggle.checked) {
+          ctx.fillStyle = isBlack ? 'rgba(56,189,248,0.45)' : 'rgba(251,191,36,0.45)';
+          ctx.fillRect(x - 3, H - 10, noteW + 5, 10);
+        }
+      }
+
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.16;
+        p.life -= 0.045;
+        if (p.life <= 0) {
+          state.particles.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+    }
+
+    function getParams() {
+      const directVal = parseFloat(el.tempoDirectInput?.value);
+      const sliderVal = parseFloat(el.tempoSlider?.value);
+      const rawTempo = Number.isFinite(directVal) && directVal > 0 ? directVal : (sliderVal || 1.0);
+      return {
+        tempo: Math.max(0.05, rawTempo),
+        transpose: parseInt(el.transposeSlider?.value ?? 0, 10) || 0,
+        velocityScale: parseFloat(el.velocitySlider?.value ?? 1.0) || 1.0,
+        lengthScale: parseFloat(el.lengthSlider?.value ?? 1.0) || 1.0,
+        humanize: (parseFloat(el.humanizeSlider?.value ?? 0) || 0) / 100,
+        bassBoost: (parseFloat(el.bassBoostSlider?.value ?? 0) || 0) / 100,
+        sparkle: (parseFloat(el.sparkleSlider?.value ?? 0) || 0) / 100,
+        reverb: (parseFloat(el.reverbSlider?.value ?? 25) || 25) / 100,
+        volume: (parseFloat(el.volumeSlider?.value ?? 80) || 80) / 100,
+      };
+    }
+
+    function transformNotesWithPreset(notesList, presetId, tempoMultiplier = 1.0, bounds = null) {
+      const p = getParams();
+      const preset = presetId || state.activePreset;
+      const src = notesList || [];
+      const out = [];
+      const effTempo = Math.max(0.05, p.tempo * (tempoMultiplier || 1.0));
+
+      const pushNote = (midi, time, duration, velocity) => {
+        const m = Math.max(MIN_MIDI, Math.min(MAX_MIDI, Math.round(midi)));
+        const humTime = p.humanize > 0 ? (Math.random() - 0.5) * 0.035 * p.humanize : 0;
+        const humVel = p.humanize > 0 ? (Math.random() - 0.5) * 0.2 * p.humanize : 0;
+        let v = (velocity + humVel) * p.velocityScale;
+        if (m < 52) v *= 1 + p.bassBoost * 0.6;
+        let finalTime = Math.max(0, time / effTempo + humTime);
+        let finalDur = Math.max(0.05, (duration / effTempo) * p.lengthScale);
+        if (bounds) {
+          if (finalTime < bounds.startSec || finalTime >= bounds.endSec) return;
+          finalDur = Math.min(finalDur, Math.max(0.05, bounds.endSec - finalTime + 0.12));
+        }
+        out.push({
+          midi: m,
+          time: finalTime,
+          duration: finalDur,
+          velocity: Math.max(0.1, Math.min(1, v)),
+        });
+      };
+
+      for (let i = 0; i < src.length; i++) {
+        const n = src[i];
+        const baseM = n.midi + p.transpose;
+        const t = n.time;
+        const d = n.duration;
+        const v = n.velocity;
+
+        if (preset === 'original') {
+          pushNote(baseM, t, d, v);
+        } else if (preset === 'solo_simple') {
+          if (i % 2 === 0 || baseM >= 60) pushNote(baseM, t, d * 1.1, v);
+        } else if (preset === 'ballad_arp') {
+          pushNote(baseM, t, d * 1.35, v * 0.9);
+          if (baseM < 60) {
+            pushNote(baseM + 7, t + 0.14, d * 1.05, v * 0.52);
+            pushNote(baseM + 12, t + 0.28, d * 0.95, v * 0.48);
+          }
+        } else if (preset === 'octave_thick' || preset === 'grand_finale' || preset === 'duet_4hands') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM - 12, t, d, v * 0.72);
+          if (preset !== 'octave_thick') pushNote(baseM + 12, t, d * 0.9, v * 0.65);
+        } else if (preset === 'black_midi' || preset === 'black_extreme') {
+          const reps = preset === 'black_extreme' ? 4 : 3;
+          for (let r = 0; r < reps; r++) {
+            const dt = (d / reps) * r;
+            pushNote(baseM, t + dt, d / reps, v * 0.92);
+            pushNote(baseM + 12, t + dt, d / reps, v * 0.62);
+            if (r % 2 === 0) pushNote(baseM - 12, t + dt, d / reps, v * 0.68);
+          }
+        } else if (preset === 'swing_jazz' || preset === 'ragtime') {
+          const swingShift = (i % 2 === 1) ? 0.06 : 0;
+          pushNote(baseM, t + swingShift, d * 0.85, v);
+        } else if (preset === 'jazz_7th' || preset === 'city_pop' || preset === 'neo_soul') {
+          pushNote(baseM, t, d * 1.1, v);
+          if (baseM < 65) pushNote(baseM + 10, t, d, v * 0.45);
+        } else if (preset === 'jazz_9th') {
+          pushNote(baseM, t, d * 1.15, v);
+          if (baseM < 65) {
+            pushNote(baseM + 10, t, d, v * 0.4);
+            pushNote(baseM + 14, t + 0.03, d, v * 0.35);
+          }
+        } else if (preset === 'harmony_3rd') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM + 4, t, d, v * 0.6);
+        } else if (preset === 'harmony_6th') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM - 3, t, d, v * 0.6);
+        } else if (preset === 'power_chord' || preset === 'game_boss') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM + 7, t, d, v * 0.75);
+          if (preset === 'game_boss') pushNote(baseM - 12, t, d * 0.8, v * 0.8);
+        } else if (preset === 'music_box' || preset === 'crystal_drop' || preset === 'bell_chime') {
+          pushNote(baseM + 12, t, d * 0.75, v * 0.85);
+          if (preset === 'bell_chime') pushNote(baseM + 19, t + 0.02, d, v * 0.5);
+        } else if (preset === 'tremolo' || preset === 'etude_fast') {
+          pushNote(baseM, t, d * 0.5, v);
+          pushNote(baseM + 7, t + d * 0.45, d * 0.5, v * 0.6);
+        } else if (preset === 'staccato' || preset === 'funk_piano') {
+          pushNote(baseM, t, d * 0.38, v * 1.05);
+        } else if (preset === 'legato_dream' || preset === 'church_organ' || preset === 'ambient_space') {
+          pushNote(baseM, t, d * 1.75, v * 0.85);
+        } else if (preset === 'echo_delay') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM, t + 0.28, d * 0.7, v * 0.42);
+        } else if (preset === 'whisper' || preset === 'lullaby') {
+          pushNote(baseM, t, d * 1.25, v * 0.55);
+        } else if (preset === 'octave_bass') {
+          pushNote(baseM, t, d, v);
+          if (baseM < 56) pushNote(baseM - 12, t, d * 1.1, v * 0.85);
+        } else if (preset === 'high_sparkle' || preset === 'harp_gliss') {
+          pushNote(baseM, t, d, v);
+          pushNote(baseM + 12, t + 0.06, d * 0.65, v * 0.45);
+        } else {
+          const offset = (i % 3) * 0.015;
+          pushNote(baseM, t + offset, d * 1.08, v);
+          if (i % 3 === 0) pushNote(baseM + 7, t + offset + 0.04, d * 0.9, v * 0.4);
+        }
+
+        if (p.sparkle > 0 && baseM >= 60 && i % 2 === 0) {
+          pushNote(baseM + 12, t + 0.05, d * 0.6, v * 0.45 * p.sparkle);
+        }
+      }
+
+      return out;
+    }
+
+    function applyArrangement() {
+      const p = getParams();
+      let combined = [];
+
+      if (state.loadedFiles.length > 0 && state.combineMode === 'concat' && state.medleySegments.length > 0) {
+        const usePerTrackAuto = Boolean(el.medleyPerTrackAutoPresetToggle && el.medleyPerTrackAutoPresetToggle.checked);
+        state.medleySegments.forEach(seg => {
+          if (seg.kind === 'track') {
+            const presetId = usePerTrackAuto ? (seg.presetId || state.activePreset) : state.activePreset;
+            const segNotes = transformNotesWithPreset(seg.sourceNotes || [], presetId, 1.0, {
+              startSec: seg.startSec,
+              endSec: seg.endSec,
+            });
+            combined.push(...segNotes);
+          } else if (seg.kind === 'bridge' && Array.isArray(seg.notes)) {
+            seg.notes.forEach(bn => {
+              combined.push({
+                midi: Math.max(MIN_MIDI, Math.min(MAX_MIDI, bn.midi + p.transpose)),
+                time: bn.time,
+                duration: Math.max(0.06, bn.duration * p.lengthScale),
+                velocity: Math.max(0.08, Math.min(1, bn.velocity * p.velocityScale)),
+              });
+            });
+          }
+        });
+      } else {
+        combined = transformNotesWithPreset(state.originalNotes, state.activePreset, 1.0, null);
+      }
+
+      combined.sort((a, b) => a.time - b.time);
+
+      // ソロでも弾けるように整理（同時発音数を最大4音に抑制＆極端な音域を中央へ収める）
+      if (el.soloPlayableToggle && el.soloPlayableToggle.checked) {
+        const grouped = [];
+        for (let i = 0; i < combined.length; i++) {
+          const n = combined[i];
+          let m = n.midi;
+          while (m < 45) m += 12;
+          while (m > 88) m -= 12;
+          const adj = { ...n, midi: m };
+          const lastGroup = grouped[grouped.length - 1];
+          if (lastGroup && Math.abs(adj.time - lastGroup.time) < 0.045) {
+            lastGroup.notes.push(adj);
+          } else {
+            grouped.push({ time: adj.time, notes: [adj] });
+          }
+        }
+        const soloOut = [];
+        grouped.forEach(g => {
+          // 重複音程を除去し、最低音（ベース）＋最高音（メロディ）＋内声を残して最大4音に整理
+          const byMidi = new Map();
+          g.notes.forEach(n => {
+            if (!byMidi.has(n.midi) || n.velocity > byMidi.get(n.midi).velocity) {
+              byMidi.set(n.midi, n);
+            }
+          });
+          const unique = Array.from(byMidi.values()).sort((a, b) => a.midi - b.midi);
+          if (unique.length <= 4) {
+            soloOut.push(...unique);
+          } else {
+            soloOut.push(unique[0]);
+            soloOut.push(unique[Math.floor(unique.length * 0.35)]);
+            soloOut.push(unique[Math.floor(unique.length * 0.7)]);
+            soloOut.push(unique[unique.length - 1]);
+          }
+        });
+        combined = soloOut.sort((a, b) => a.time - b.time);
+      }
+
+      state.arrangedNotes = combined;
+
+      let maxEnd = 0;
+      for (const n of combined) {
+        if (n.time + n.duration > maxEnd) maxEnd = n.time + n.duration;
+      }
+      if (state.medleySegments.length > 0 && state.combineMode === 'concat') {
+        const lastSeg = state.medleySegments[state.medleySegments.length - 1];
+        maxEnd = Math.max(maxEnd, lastSeg.endSec || 0);
+      }
+      state.duration = Math.max(0.5, maxEnd);
+      state.totalDuration = state.duration;
+      if (el.noteCountBadge) el.noteCountBadge.textContent = `${combined.length.toLocaleString()} ノート`;
+      if (el.totalTimeLabel) el.totalTimeLabel.textContent = formatTime(state.duration);
+      if (el.seekBar) el.seekBar.max = state.duration;
+      drawPianoRoll();
+    }
+
+    function stopPlayback(resetToZero = false) {
+      state.isPlaying = false;
+      clearInterval(state.schedulerTimer);
+      cancelAnimationFrame(state.rafId);
+      if (resetToZero) {
+        state.pauseOffset = 0;
+        state.currentTime = 0;
+        if (el.seekBar) el.seekBar.value = 0;
+        if (el.currentTimeLabel) el.currentTimeLabel.textContent = '0:00';
+      } else {
+        state.pauseOffset = state.currentTime;
+      }
+      if (el.playBtn) el.playBtn.textContent = '▶ 再生';
+      drawPianoRoll();
+    }
+
+    async function toggleRecording() {
+      if (state.isRecording) {
+        stopRecording();
+        return;
+      }
+      await ensureAudioReady();
+      const canvas = el.pianoRollCanvas;
+      if (!canvas || !canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        showToast('お使いのブラウザはCanvas録画に対応していません');
+        return;
+      }
+
+      try {
+        drawPianoRoll();
+        const canvasStream = canvas.captureStream(30);
+        const tracks = [...canvasStream.getVideoTracks()];
+        if (state.recordDest && state.recordDest.stream) {
+          tracks.push(...state.recordDest.stream.getAudioTracks());
+        }
+        state.recordStream = new MediaStream(tracks);
+        state.recordedChunks = [];
+
+        const mimeCandidates = [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm'
+        ];
+        const chosenMime = mimeCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+        state.mediaRecorder = chosenMime
+          ? new MediaRecorder(state.recordStream, { mimeType: chosenMime })
+          : new MediaRecorder(state.recordStream);
+
+        state.mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
+        };
+        state.mediaRecorder.onstop = () => {
+          const blob = new Blob(state.recordedChunks, { type: 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `piano-arranger-${state.activePreset}-${Date.now()}.webm`;
+          a.click();
+          URL.revokeObjectURL(url);
+          if (state.recordStream) {
+            state.recordStream.getTracks().forEach(t => t.stop());
+            state.recordStream = null;
+          }
+          showToast('録画ファイルを保存しました（WebM形式）');
+        };
+
+        state.mediaRecorder.start(200);
+        state.isRecording = true;
+        if (el.recordBtn) {
+          el.recordBtn.textContent = '⏹ 録画停止';
+          el.recordBtn.className = 'px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400 text-white text-xs font-extrabold shadow-lg shadow-rose-900/50 transition-all';
+        }
+        el.recordingStatus?.classList.remove('hidden');
+        showToast('録画を開始しました（再生ボタンを押して演奏してください）');
+      } catch (err) {
+        console.error('Recording failed:', err);
+        showToast('録画の開始に失敗しました');
+      }
+    }
+
+    function stopRecording() {
+      if (!state.isRecording) return;
+      state.isRecording = false;
+      try {
+        if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+          state.mediaRecorder.stop();
+        }
+      } catch (e) {
+        console.warn('Stop recording warning:', e);
+      }
+      if (el.recordBtn) {
+        el.recordBtn.textContent = '⏺ 録画';
+        el.recordBtn.className = 'px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/50 text-rose-200 text-xs font-bold transition-all active:scale-95';
+      }
+      el.recordingStatus?.classList.add('hidden');
+    }
+
+    async function startPlayback() {
+      await ensureAudioReady();
+      if (state.isPlaying) {
+        stopPlayback(false);
+        return;
+      }
+      if (state.pauseOffset >= state.duration - 0.05) {
+        state.pauseOffset = 0;
+      }
+      state.isPlaying = true;
+      state.playStartToneTime = Tone.now() - state.pauseOffset;
+      state.scheduledIndex = state.arrangedNotes.findIndex(n => n.time >= state.pauseOffset);
+      if (state.scheduledIndex === -1) state.scheduledIndex = state.arrangedNotes.length;
+      if (el.playBtn) el.playBtn.textContent = '⏸ 一時停止';
+
+      state.schedulerTimer = setInterval(() => {
+        if (!state.isPlaying) return;
+        const nowTone = Tone.now();
+        const songPos = nowTone - state.playStartToneTime;
+        const lookAhead = 0.09;
+        while (
+          state.scheduledIndex < state.arrangedNotes.length &&
+          state.arrangedNotes[state.scheduledIndex].time <= songPos + lookAhead
+        ) {
+          const n = state.arrangedNotes[state.scheduledIndex];
+          const targetTime = state.playStartToneTime + n.time;
+          playNote(n.midi, n.duration, n.velocity, Math.max(nowTone, targetTime));
+          const delayMs = Math.max(0, (targetTime - nowTone) * 1000);
+          setTimeout(() => {
+            if (!state.isPlaying) return;
+            highlightKey(n.midi, Math.max(90, Math.min(400, n.duration * 700)));
+            spawnSparkAtMidi(n.midi, isBlackKey(n.midi) ? '#38bdf8' : '#f59e0b');
+          }, delayMs);
+          state.scheduledIndex++;
+        }
+      }, 25);
+
+      const tick = () => {
+        if (!state.isPlaying) return;
+        state.currentTime = Math.max(0, Tone.now() - state.playStartToneTime);
+        if (el.seekBar) el.seekBar.value = Math.min(state.duration, state.currentTime);
+        if (el.currentTimeLabel) el.currentTimeLabel.textContent = formatTime(state.currentTime);
+        updateMedleyNowPlaying(state.currentTime);
+        drawPianoRoll();
+        if (state.currentTime >= state.duration + 0.3) {
+          stopPlayback(true);
+          return;
+        }
+        state.rafId = requestAnimationFrame(tick);
+      };
+      state.rafId = requestAnimationFrame(tick);
+    }
+
+    function updateMedleyNowPlaying(curTime) {
+      if (!el.medleyNowPlayingBanner || !el.medleyNowPlayingText || !el.medleyNowPlayingTime) return;
+      if (state.combineMode !== 'concat' || !state.medleySegments || state.medleySegments.length === 0) {
+        el.medleyNowPlayingBanner.classList.add('hidden');
+        return;
+      }
+      const seg = state.medleySegments.find(s => curTime >= (s.startSec || 0) && curTime <= (s.endSec || 0));
+      if (!seg) {
+        el.medleyNowPlayingBanner.classList.add('hidden');
+        return;
+      }
+      el.medleyNowPlayingBanner.classList.remove('hidden');
+      if (seg.kind === 'track') {
+        el.medleyNowPlayingText.textContent = `♪ 演奏中: ${seg.trackName}`;
+      } else {
+        const label = INTERLUDE_STYLE_LABELS[seg.styleId] || '間奏';
+        el.medleyNowPlayingText.textContent = `🎼 間奏中（${label}）: ${seg.fromTrack || ''} → ${seg.toTrack || ''}`;
+      }
+      el.medleyNowPlayingTime.textContent = `${formatPreciseTime(curTime)} / ${formatPreciseTime(state.totalDuration)}`;
+    }
+
+    function finalizeLoadedNotes(notes, bpm, label) {
+      stopPlayback(true);
+      state.originalNotes = notes;
+      state.baseBpm = bpm || 120;
+      if (el.currentTrackLabel) el.currentTrackLabel.textContent = label;
+      applyArrangement();
+      renderAnalysis();
+    }
+
+    async function parseMidiFileToData(file) {
+      const buf = await file.arrayBuffer();
+      const midi = new Midi(buf);
+      const bpm = midi.header.tempos[0]?.bpm || 120;
+      const notes = [];
+      midi.tracks.forEach(tr => {
+        if (tr.channel === 9) return;
+        tr.notes.forEach(n => {
+          notes.push({
+            midi: n.midi,
+            time: n.time,
+            duration: Math.max(0.08, n.duration),
+            velocity: Math.max(0.25, Math.min(1, n.velocity || 0.7)),
+          });
+        });
+      });
+      if (notes.length === 0) {
+        midi.tracks.forEach(tr => {
+          tr.notes.forEach(n => {
+            notes.push({ midi: n.midi, time: n.time, duration: Math.max(0.08, n.duration), velocity: 0.7 });
+          });
+        });
+      }
+      notes.sort((a, b) => a.time - b.time);
+      const parsed = {
+        name: file.name,
+        notes,
+        bpm,
+        adaptedBpm: bpm,
+        customTempoScale: 1.0,
+        mixVolume: 1.0,
+        mixOffsetSec: 0,
+        excluded: false,
+        recommendedPresetId: 'ballad_arp',
+      };
+      parsed.recommendedPresetId = recommendPresetForTrack(parsed, 0);
+      return parsed;
+    }
+
+    function recommendPresetForTrack(fileObj, index = 0, salt = 0) {
+      const notes = fileObj.notes || [];
+      const dur = Math.max(1, notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0));
+      const density = notes.length / dur;
+      const bpm = fileObj.bpm || 120;
+      const candidates = [];
+      if (bpm >= 145 || density >= 10) {
+        candidates.push('anime_epic', 'etude_fast', 'tremolo', 'octave_thick', 'grand_finale');
+      } else if (bpm <= 82 || density <= 2.5) {
+        candidates.push('ballad_arp', 'nocturne', 'lullaby', 'legato_dream', 'whisper');
+      } else {
+        candidates.push('major_bright', 'harmony_3rd', 'jazz_9th', 'broken_chord', 'city_pop');
+      }
+      return candidates[(index + salt) % candidates.length];
+    }
+
+    function estimateTrackTonic(notes) {
+      if (!notes || notes.length === 0) return 60;
+      const weights = new Array(12).fill(0);
+      notes.forEach((n, idx) => {
+        const pc = ((n.midi % 12) + 12) % 12;
+        weights[pc] += (n.duration || 0.25) * (n.velocity || 0.7) + (idx === notes.length - 1 ? 1.5 : 0);
+      });
+      let bestPc = 0;
+      for (let pc = 1; pc < 12; pc++) {
+        if (weights[pc] > weights[bestPc]) bestPc = pc;
+      }
+      return 60 + bestPc;
+    }
+
+    // Estimate major/minor from weighted pitch classes for the transition chords.
+    function interludeTonic(notes) {
+      const pc = estimateTrackTonic(notes) % 12;
+      const weights = Array(12).fill(0);
+      (notes || []).forEach(n => { weights[((n.midi % 12) + 12) % 12] += n.duration * (n.velocity || 0.7); });
+      const major = weights[(pc + 4) % 12] + weights[(pc + 9) % 12] * 0.25;
+      const minor = weights[(pc + 3) % 12] + weights[(pc + 8) % 12] * 0.25;
+      return { root: 48 + pc, third: minor > major ? 3 : 4 };
+    }
+
+    function createInterlude({ previous, next, duration, bpm, style, mood }) {
+      const a = interludeTonic(previous), b = interludeTonic(next);
+      const beat = 60 / bpm;
+      const notes = [];
+      const clamp = x => Math.max(MIN_MIDI, Math.min(MAX_MIDI, x));
+      const add = (midi, t, length, velocity) => {
+        if (t < 0 || t >= duration - 0.015) return;
+        notes.push({ midi: clamp(midi), time: t,
+          duration: Math.max(0.02, Math.min(length, duration - t)),
+          velocity: Math.max(0.12, Math.min(0.95, velocity)) });
+      };
+      // Short gaps use a compact cadence. Longer gaps develop in beats.
+      if (duration < beat * 1.5) {
+        add(a.root, 0, duration * 0.55, 0.48);
+        add(b.root + 7, duration * 0.30, duration * 0.35, 0.48);
+        [0, b.third, 7].forEach(i => add(b.root + i, duration * 0.65, duration * 0.35, 0.55));
+        return notes;
+      }
+      const beats = Math.max(2, Math.round(duration / beat));
+      const step = duration / beats;
+      const subdivisions = style === 'sparkle_gliss' ? 2 : style === 'soft_linger' ? 0.5 : 1;
+      for (let i = 0; i < beats; i++) {
+        const t = i * step, progress = i / Math.max(1, beats - 1);
+        const phase = progress < 0.30 ? 'source' : progress < 0.72 ? 'dominant' : 'tonic';
+        const root = phase === 'source' ? a.root : phase === 'dominant' ? b.root + 7 : b.root;
+        const third = phase === 'source' ? a.third : phase === 'dominant' ? 4 : b.third;
+        const chord = [0, third, 7, 12];
+        const swell = mood === 'cooldown' ? 1 - progress * 0.28 : 0.82 + progress * 0.24;
+        if (style === 'bass_octave') {
+          if (i % 2 === 0) [root - 12, root].forEach(m => add(m, t, step * 1.65, 0.60 * swell));
+          [third, 7, 12].forEach(k => add(root + k, t + step * 0.25, step * 0.65, 0.49 * swell));
+        } else if (style === 'waltz_lilting') {
+          if (i % 3 === 0) add(root - 12, t, step * 2.5, 0.52 * swell);
+          else [third, 7, 12].forEach(k => add(root + k, t, step * 0.8, 0.43 * swell));
+        } else if (style === 'soft_linger') {
+          if (i % 2 === 0) {
+            add(root - 12, t, step * 1.9, 0.40 * swell);
+            chord.forEach(k => add(root + k, t + step * 0.12, step * 1.7, 0.34 * swell));
+          }
+        } else {
+          if (i % 2 === 0) add(root - 12, t, step * 1.65, 0.48 * swell);
+          const count = subdivisions;
+          for (let j = 0; j < count; j++) {
+            const k = (i * count + j) % chord.length;
+            const pitch = root + chord[k] + (style === 'sparkle_gliss' ? 12 : 0);
+            add(pitch, t + j * step / count, step / count * 0.86, (0.43 + 0.10 * progress) * swell);
+          }
+        }
+      }
+      // Clear arrival, held through the end of the transition.
+      const arrival = duration - Math.min(step * 0.65, duration * 0.18);
+      [b.root - 12, b.root, b.root + b.third, b.root + 7].forEach(m =>
+        add(m, arrival, duration - arrival, 0.48));
+      return notes;
+    }
+
+    function keepFinalTrackLast() {
+      const f = state.finalTrack;
+      if (!f || !state.loadedFiles.includes(f) || f.excluded) {
+        state.finalTrack = null;
+        return;
+      }
+      if (state.combineMode !== 'concat') return;
+      state.loadedFiles = state.loadedFiles.filter(t => t !== f).concat(f);
+    }
+
+    function rebuildCombinedNotes() {
+      keepFinalTrackLast();
+      const files = state.loadedFiles || [];
+      if (files.length === 0) {
+        if (el.loadedFilesBadge) el.loadedFilesBadge.textContent = '結合リスト: 0 曲';
+        if (el.clearQueueBtn) el.clearQueueBtn.classList.add('hidden');
+        state.medleySegments = [];
+        renderMedleyAdvisor();
+        return;
+      }
+
+      const activeTracks = files.filter(f => !f.excluded);
+      if (el.loadedFilesBadge) {
+        const exCount = files.length - activeTracks.length;
+        el.loadedFilesBadge.textContent = exCount > 0
+          ? `結合リスト: ${activeTracks.length}曲使用 (${exCount}曲除外)`
+          : `結合リスト: ${files.length} 曲`;
+      }
+      if (el.clearQueueBtn) el.clearQueueBtn.classList.remove('hidden');
+
+      if (activeTracks.length === 0) {
+        state.medleySegments = [];
+        finalizeLoadedNotes([], 120, 'メドレー: 全曲除外中');
+        renderMedleyAdvisor();
+        return;
+      }
+
+      state.medleySegments = [];
+      let merged = [];
+
+      if (state.combineMode === 'layer') {
+        const autoKeySync = Boolean(el.mixAutoKeySyncToggle && el.mixAutoKeySyncToggle.checked);
+        const autoBpmSync = Boolean(el.mixAutoBpmSyncToggle && el.mixAutoBpmSyncToggle.checked);
+        const smartSeparate = Boolean(el.mixSmartSeparateToggle && el.mixSmartSeparateToggle.checked);
+        const preserveOriginal = Boolean(el.preserveOriginalMixToggle ? el.preserveOriginalMixToggle.checked : true);
+        const baseTrack = activeTracks[0];
+        const baseBpm = Math.max(40, baseTrack.bpm || 120);
+        const baseTonicPc = ((estimateTrackTonic(baseTrack.notes) % 12) + 12) % 12;
+
+        activeTracks.forEach((tr, idx) => {
+          const userScale = tr.customTempoScale || 1.0;
+          const bpmRatio = (autoBpmSync && idx > 0 && tr.bpm > 0) ? (baseBpm / tr.bpm) : 1.0;
+          const effScale = userScale * bpmRatio;
+          const trackVol = Number.isFinite(tr.mixVolume) ? tr.mixVolume : 1.0;
+          const offsetSec = Number.isFinite(tr.mixOffsetSec) ? tr.mixOffsetSec : 0;
+
+          let semitoneShift = 0;
+          if (autoKeySync && idx > 0) {
+            const trTonicPc = ((estimateTrackTonic(tr.notes) % 12) + 12) % 12;
+            let diff = baseTonicPc - trTonicPc;
+            if (diff > 6) diff -= 12;
+            if (diff < -6) diff += 12;
+            semitoneShift = diff;
+          }
+
+          // 原曲保持ON時は音量を落としすぎず、各曲の旋律・特徴音がはっきり聞こえるように維持
+          let roleVolFactor = 1.0;
+          if (smartSeparate && activeTracks.length > 1) {
+            roleVolFactor = preserveOriginal
+              ? Math.max(0.82, 1.0 - idx * 0.04)
+              : (idx === 0 ? 1.0 : Math.max(0.55, 0.82 - idx * 0.08));
+          }
+
+          tr.notes.forEach(n => {
+            let shiftedMidi = n.midi + semitoneShift;
+            if (smartSeparate && idx > 0 && !preserveOriginal) {
+              if (idx % 2 === 1 && shiftedMidi >= 64) shiftedMidi -= 12;
+              if (idx % 2 === 0 && shiftedMidi < 55) shiftedMidi += 12;
+            }
+            shiftedMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, shiftedMidi));
+            const t = Math.max(0, n.time / effScale + offsetSec);
+            merged.push({
+              ...n,
+              midi: shiftedMidi,
+              time: t,
+              duration: Math.max(0.06, n.duration / effScale),
+              velocity: Math.max(preserveOriginal ? 0.22 : 0.08, Math.min(1, (n.velocity ?? 0.78) * trackVol * roleVolFactor)),
+            });
+          });
+        });
+        merged.sort((a, b) => a.time - b.time);
+      } else {
+        const smooth = Boolean(el.medleySmoothToggle ? el.medleySmoothToggle.checked : false);
+        const bridge = Boolean(el.medleyBridgeToggle ? el.medleyBridgeToggle.checked : true);
+        const timeFitOn = Boolean(el.medleyTimeFitToggle ? el.medleyTimeFitToggle.checked : false);
+        const targetSec = Math.max(10, Math.min(1200, parseFloat(el.medleyTargetSecondsInput?.value) || 60));
+
+        const trackMeta = activeTracks.map((tr, idx) => {
+          const scale = tr.customTempoScale || 1.0;
+          const scaledNotes = (tr.notes || []).map(n => ({
+            ...n,
+            time: n.time / scale,
+            duration: Math.max(0.06, n.duration / scale),
+          }));
+          let minT = Infinity;
+          let maxEnd = 0;
+          let rawMaxEnd = 0;
+          scaledNotes.forEach(n => {
+            if (n.time < minT) minT = n.time;
+            if (n.time + n.duration > maxEnd) maxEnd = n.time + n.duration;
+            if (n.time > rawMaxEnd) rawMaxEnd = n.time;
+          });
+          if (!Number.isFinite(minT)) minT = 0;
+          const trueEndTime = Math.max(maxEnd, rawMaxEnd + 0.08);
+          const fullDur = Math.max(0.5, trueEndTime - minT);
+          if (!tr.recommendedPresetId) {
+            tr.recommendedPresetId = recommendPresetForTrack(tr, idx, state.moodSeed);
+          }
+          return { tr, scaledNotes, minT, trueEndTime, fullDur };
+        });
+
+        const totalFullDur = trackMeta.reduce((s, m) => s + m.fullDur, 0);
+        const baseGap = Math.max(0.2, Math.min(16, state.interludeDurationSec || 3.0));
+        const bridgeCount = Math.max(0, trackMeta.length - 1);
+        const minTrackPlaySec = 3.2;
+        let effectiveGap = baseGap;
+        let slotDurs = trackMeta.map(m => m.fullDur);
+
+        // 音楽的（フレーズ終止・休符・拍感・音価の長さ）に最も自然な切り替えポイントを探索
+        const findMusicalChangePoint = (notesArr, desiredT, minTBound, maxTBound, mode = 'end') => {
+          if (!Array.isArray(notesArr) || notesArr.length === 0) return desiredT;
+          const lo = Math.min(minTBound, maxTBound);
+          const hi = Math.max(minTBound, maxTBound);
+          if (hi - lo < 0.05) return Math.max(lo, Math.min(hi, desiredT));
+
+          let bestT = Math.max(lo, Math.min(hi, desiredT));
+          let bestScore = -Infinity;
+
+          for (let i = 0; i < notesArr.length; i++) {
+            const n = notesArr[i];
+            const candidate = mode === 'start' ? n.time : (n.time + n.duration);
+            if (candidate < lo || candidate > hi) continue;
+
+            const nextN = notesArr[i + 1];
+            const prevN = notesArr[i - 1];
+            const gapAfter = nextN ? Math.max(0, nextN.time - (n.time + n.duration)) : 0.6;
+            const prevDur = n.duration || 0.25;
+            const distPenalty = Math.abs(candidate - desiredT) * 1.4;
+
+            let score = -distPenalty;
+            if (mode === 'end') {
+              score += Math.min(1.5, gapAfter * 2.2);
+              score += Math.min(1.0, prevDur * 1.1);
+            } else {
+              const gapBefore = prevN ? Math.max(0, n.time - (prevN.time + prevN.duration)) : 0.5;
+              score += Math.min(1.5, gapBefore * 2.0);
+              const beatMod = Math.abs(((n.time % 0.5) + 0.5) % 0.5);
+              score += (0.25 - Math.min(0.25, beatMod)) * 1.2;
+            }
+
+            if (score > bestScore) {
+              bestScore = score;
+              bestT = candidate;
+            }
+          }
+          return bestT;
+        };
+
+        if (timeFitOn) {
+          const gapBudget = Math.min(baseGap * bridgeCount, Math.max(0, targetSec * 0.2));
+          effectiveGap = bridgeCount > 0 ? gapBudget / bridgeCount : 0;
+
+          // 曲数でほぼ均等に配分（最後の曲も他とほぼ同じ長さで、後半から最後まで弾き切る）
+          const totalPlayBudget = Math.max(trackMeta.length * minTrackPlaySec, targetSec - effectiveGap * bridgeCount);
+          const equalTarget = totalPlayBudget / trackMeta.length;
+
+          // 短い曲で余った時間があれば、長い曲に均等に再配分して目標秒数に近づける
+          slotDurs = trackMeta.map(m => Math.min(m.fullDur, equalTarget));
+          let remainingBudget = totalPlayBudget - slotDurs.reduce((s, d) => s + d, 0);
+          let guard = 0;
+          while (remainingBudget > 0.2 && guard < 12) {
+            const expandable = trackMeta
+              .map((m, i) => ({ i, cap: m.fullDur - slotDurs[i] }))
+              .filter(x => x.cap > 0.05);
+            if (expandable.length === 0) break;
+            const addEach = remainingBudget / expandable.length;
+            let added = 0;
+            expandable.forEach(x => {
+              const inc = Math.min(x.cap, addEach);
+              slotDurs[x.i] += inc;
+              added += inc;
+            });
+            remainingBudget -= added;
+            if (added < 0.01) break;
+            guard++;
+          }
+          slotDurs = slotDurs.map((d, i) => Math.max(Math.min(trackMeta[i].fullDur, minTrackPlaySec), d));
+        } else {
+          // 目標秒数指定なしでも、各曲の演奏時間がほぼ均等になるよう最短曲〜中央値寄りで揃える
+          const minFull = Math.min(...trackMeta.map(m => m.fullDur));
+          const equalNoFit = Math.max(minTrackPlaySec, minFull);
+          slotDurs = trackMeta.map(m => Math.min(m.fullDur, equalNoFit));
+        }
+
+        let cursor = 0;
+        let bridgeCounter = 0;
+
+        trackMeta.forEach((meta, idx) => {
+          const { tr, scaledNotes, minT, trueEndTime, fullDur } = meta;
+          const isFirstTrack = idx === 0;
+          const isLastTrack = idx === trackMeta.length - 1;
+
+          let cutStart = minT;
+          let cutEnd = trueEndTime;
+          let actualPlayDur = Math.max(minTrackPlaySec, Math.min(fullDur, slotDurs[idx]));
+
+          if (isLastTrack) {
+            // 最後の曲は必ず「曲の一番最後（trueEndTime）」まで鳴らし切る
+            // かつ他の曲と演奏時間がほぼ均等になるよう、曲末から actualPlayDur 分だけ逆算した位置から入る
+            cutEnd = trueEndTime;
+            if (typeof tr.manualCutRatio === 'number' && fullDur > 0.5) {
+              cutStart = Math.max(minT, Math.min(trueEndTime - 1.0, minT + fullDur * tr.manualCutRatio));
+            } else if (fullDur > actualPlayDur + 0.5) {
+              const targetLateStart = Math.max(minT, trueEndTime - actualPlayDur);
+              const searchStart = Math.max(minT, targetLateStart - 1.2);
+              const searchEnd = Math.min(trueEndTime - Math.max(1.0, actualPlayDur * 0.8), targetLateStart + 1.2);
+              cutStart = searchEnd > searchStart
+                ? findMusicalChangePoint(scaledNotes, targetLateStart, searchStart, searchEnd, 'start')
+                : targetLateStart;
+            } else {
+              cutStart = minT;
+            }
+            actualPlayDur = Math.max(0.8, cutEnd - cutStart);
+          } else {
+            // 途中曲もすぐに切り替わらないよう最低尺を確保し、自然なフレーズ境界で切り替え
+            actualPlayDur = Math.max(Math.min(fullDur, minTrackPlaySec), slotDurs[idx]);
+            if (typeof tr.manualCutRatio === 'number' && fullDur > actualPlayDur + 0.2) {
+              const maxOffset = Math.max(0, fullDur - actualPlayDur);
+              cutStart = minT + maxOffset * tr.manualCutRatio;
+            } else if (timeFitOn && fullDur > actualPlayDur + 0.5) {
+              const maxOffset = Math.max(0, fullDur - actualPlayDur);
+              const cutRatio = ((idx * 0.27 + state.moodSeed * 0.19) % 0.65);
+              const rawCutStart = minT + maxOffset * cutRatio;
+              cutStart = findMusicalChangePoint(scaledNotes, rawCutStart, minT, minT + maxOffset, 'start');
+            }
+            cutEnd = Math.min(trueEndTime, cutStart + actualPlayDur);
+            const searchFloor = Math.max(cutStart + Math.min(2.0, actualPlayDur * 0.6), cutEnd - 1.4);
+            const searchCeil = Math.min(trueEndTime, cutEnd + 1.4);
+            if (searchCeil > searchFloor) {
+              cutEnd = findMusicalChangePoint(scaledNotes, cutEnd, searchFloor, searchCeil, 'end');
+            }
+            actualPlayDur = Math.max(0.8, cutEnd - cutStart);
+          }
+
+          const segStartSec = cursor;
+          const segEndSec = segStartSec + actualPlayDur;
+
+          const windowNotes = isLastTrack
+            ? scaledNotes.filter(n => n.time >= cutStart)
+            : scaledNotes.filter(n => n.time >= cutStart && n.time < cutEnd);
+          const groupMap = new Map();
+          windowNotes.forEach(n => {
+            const localT = Math.max(0, n.time - cutStart);
+            const key = localT.toFixed(3);
+            if (!groupMap.has(key)) {
+              groupMap.set(key, { localT, notes: [] });
+            }
+            groupMap.get(key).notes.push(n);
+          });
+          const chordGroups = Array.from(groupMap.values()).sort((a, b) => a.localT - b.localT);
+
+          // フェードなしでも自然に聞こえるよう、音量を削るフェードではなく休符・フレーズ境界・自然な余韻でつなぐ
+          const fadeInSpan = smooth ? Math.min(0.45, actualPlayDur * 0.08) : 0;
+          const fadeOutSpan = smooth ? Math.min(0.55, actualPlayDur * 0.10) : 0;
+          const segSourceNotes = [];
+          let lastNoteEndAbs = segEndSec;
+
+          chordGroups.forEach(group => {
+            const localT = group.localT;
+            let velFactor = 1.0;
+
+            if (smooth) {
+              if (!isFirstTrack && localT < fadeInSpan) {
+                const r = Math.max(0, Math.min(1, localT / Math.max(0.01, fadeInSpan)));
+                velFactor *= 0.85 + 0.15 * Math.sin(r * Math.PI * 0.5);
+              }
+              const remain = actualPlayDur - localT;
+              if (!isLastTrack && remain < fadeOutSpan) {
+                const r = Math.max(0, Math.min(1, remain / Math.max(0.01, fadeOutSpan)));
+                velFactor *= 0.82 + 0.18 * r;
+              }
+            }
+
+            group.notes.forEach(n => {
+              // 最後の曲は曲末の音を途中で切らず最後までしっかり鳴らし切る
+              const remainingInSlot = isLastTrack
+                ? Math.max(0.08, n.duration + 0.35)
+                : Math.max(0.08, actualPlayDur - localT + 0.25);
+              const absTime = segStartSec + localT;
+              const clampedDur = isLastTrack
+                ? Math.max(0.08, n.duration)
+                : Math.min(n.duration, remainingInSlot);
+              const clampedVel = Math.max(0.15, Math.min(1, (n.velocity ?? 0.8) * velFactor));
+              if (absTime + clampedDur > lastNoteEndAbs) {
+                lastNoteEndAbs = absTime + clampedDur;
+              }
+
+              segSourceNotes.push({
+                midi: n.midi,
+                time: n.time,
+                duration: Math.max(0.06, n.duration),
+                velocity: clampedVel,
+                mappedStart: absTime,
+                mappedEnd: isLastTrack ? Math.max(segEndSec, absTime + clampedDur) : segEndSec,
+              });
+
+              merged.push({
+                midi: n.midi,
+                time: absTime,
+                duration: clampedDur,
+                velocity: clampedVel,
+              });
+            });
+          });
+
+          const finalSegEndSec = isLastTrack ? Math.max(segEndSec, lastNoteEndAbs) : segEndSec;
+
+          if (isLastTrack) {
+            const lastRoot = estimateTrackTonic(tr.notes);
+            const cadenceStart = Math.max(segStartSec, finalSegEndSec - Math.min(1.25, actualPlayDur * 0.38));
+            const cadenceNotes = [
+              { midi: Math.max(MIN_MIDI, lastRoot - 12), time: cadenceStart, duration: 1.35, velocity: 0.30 },
+              { midi: lastRoot, time: cadenceStart + 0.14, duration: 1.25, velocity: 0.35 },
+              { midi: Math.min(MAX_MIDI, lastRoot + 4), time: cadenceStart + 0.26, duration: 1.15, velocity: 0.28 },
+              { midi: Math.min(MAX_MIDI, lastRoot + 7), time: cadenceStart + 0.38, duration: 1.10, velocity: 0.26 },
+            ];
+            cadenceNotes.forEach(cn => {
+              if (cn.time <= finalSegEndSec + 0.2) {
+                merged.push({ ...cn, duration: Math.max(0.15, cn.duration) });
+              }
+            });
+          }
+
+          state.medleySegments.push({
+            kind: 'track',
+            trackName: tr.name,
+            presetId: tr.recommendedPresetId || state.activePresetId,
+            customTempoScale: tr.customTempoScale || 1.0,
+            startSec: segStartSec,
+            endSec: finalSegEndSec,
+            cutStart,
+            cutEnd,
+            sourceNotes: segSourceNotes.map(sn => ({
+              midi: sn.midi,
+              time: sn.mappedStart,
+              duration: Math.max(0.06, sn.duration),
+              velocity: sn.velocity,
+            })),
+          });
+
+          cursor = finalSegEndSec;
+          if (!isLastTrack) {
+            const nextMeta = trackMeta[idx + 1];
+            const nextTr = nextMeta.tr;
+            const prevRoot = estimateTrackTonic(tr.notes);
+            const nextRoot = estimateTrackTonic(nextTr.notes);
+            const bridgeStart = cursor;
+            const bridgeEnd = cursor + effectiveGap;
+            const bridgeNotes = [];
+            const bIdx = bridgeCounter++;
+
+            // 前曲と次曲の音密度・平均音域を算出して間奏の表情と音数を最適化
+            const calcDensity = (notesArr, dur) => (notesArr ? notesArr.length : 0) / Math.max(0.5, dur || 1);
+            const prevDensity = calcDensity(meta.scaledNotes, meta.fullDur);
+            const nextDensity = calcDensity(nextMeta.scaledNotes, nextMeta.fullDur);
+            const densityDiff = nextDensity - prevDensity;
+            const bridgeMood = densityDiff > 2.5
+              ? 'buildup'
+              : (densityDiff < -2.5 ? 'cooldown' : 'steady');
+
+            const usePerTrackPreset = Boolean(el.medleyPerTrackAutoPresetToggle && el.medleyPerTrackAutoPresetToggle.checked);
+            const themePresetId = usePerTrackPreset
+              ? (nextTr.recommendedPresetId || tr.recommendedPresetId || state.activePreset)
+              : state.activePreset;
+            const autoStyleForPreset = (pid) => {
+              if (bridgeMood === 'buildup') return 'sparkle_gliss';
+              if (bridgeMood === 'cooldown') return 'soft_linger';
+              if (['music_box', 'crystal_drop', 'bell_chime', 'high_sparkle', 'harp_gliss', 'etude_fast', 'baroque', 'broken_chord'].includes(pid)) {
+                return 'sparkle_gliss';
+              }
+              if (['octave_thick', 'octave_bass', 'power_chord', 'game_boss', 'grand_finale', 'church_organ', 'cinematic', 'gospel', 'duet_4hands', 'anime_epic', 'black_midi', 'black_extreme'].includes(pid)) {
+                return 'bass_octave';
+              }
+              if (['waltz', 'swing_jazz', 'ragtime', 'bossanova', 'bossa_chill', 'jazz_7th', 'jazz_9th', 'city_pop', 'neo_soul'].includes(pid)) {
+                return 'waltz_lilting';
+              }
+              if (['whisper', 'lullaby', 'ambient_space', 'legato_dream', 'minimal', 'nocturne'].includes(pid)) {
+                return 'soft_linger';
+              }
+              return 'resolve_arp';
+            };
+            const styleId = state.interludeStyles[bIdx] || autoStyleForPreset(themePresetId);
+
+            if (bridge && effectiveGap >= 0.16) {
+              const bpm = Math.max(40, nextTr.adaptedBpm || nextTr.bpm || 120);
+              const generated = createInterlude({
+                previous: tr.notes, next: nextTr.notes, duration: effectiveGap,
+                bpm, style: styleId, mood: bridgeMood,
+              });
+              generated.forEach(n => {
+                const note = { ...n, time: bridgeStart + n.time };
+                bridgeNotes.push(note);
+                merged.push(note);
+              });
+            }
+
+            state.medleySegments.push({
+              kind: 'bridge',
+              bridgeIndex: bIdx,
+              styleId,
+              bridgeMood,
+              prevDensity,
+              nextDensity,
+              fromTrack: tr.name,
+              toTrack: nextTr.name,
+              startSec: bridgeStart,
+              endSec: bridgeEnd,
+              notes: bridgeNotes,
+            });
+            cursor = bridgeEnd;
+          }
+        });
+        merged.sort((a, b) => a.time - b.time);
+      }
+
+      finalizeLoadedNotes(merged, activeTracks[0].bpm || 120, `メドレー: ${activeTracks.length}曲`);
+      renderMedleyAdvisor();
+    }
+
+    function renderMedleyAdvisor() {
+      if (!el.medleyListContainer) return;
+      const files = state.loadedFiles || [];
+      el.medleyListContainer.innerHTML = '';
+
+      if (files.length === 0) {
+        el.medleyListContainer.innerHTML = `<div class="text-xs text-slate-400 p-3 text-center">MIDIファイルを追加すると、ここにメドレー構成が表示されます。</div>`;
+        if (el.medleyScheduleSummary) el.medleyScheduleSummary.textContent = '';
+        renderInterludeEditor();
+        return;
+      }
+
+      const active = files.filter(f => !f.excluded);
+      const trackSegs = (state.medleySegments || []).filter(s => s.kind === 'track');
+      let segIdx = 0;
+
+      files.forEach((f, idx) => {
+        const seg = !f.excluded ? trackSegs[segIdx++] : null;
+        const row = document.createElement('div');
+        row.className = `p-2.5 rounded-xl bg-studio-950/90 border border-studio-800 flex flex-col gap-2 ${f.excluded ? 'opacity-50' : ''}`;
+
+        const presetObj = PRESET_LIST.find(p => p.id === (f.recommendedPresetId || 'original'));
+        const presetName = presetObj ? presetObj.name : (f.recommendedPresetId || 'original');
+        const bpmVal = Math.round(f.adaptedBpm || f.bpm || 120);
+        const origBpmVal = Math.round(f.bpm || 120);
+        const timeBadge = seg
+          ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30">⏱ ${formatPreciseTime(seg.startSec)} 〜 ${formatPreciseTime(seg.endSec)}（演奏時間 ${Math.max(0, seg.endSec - seg.startSec).toFixed(1)}秒）</span>`
+          : '';
+        const mixVolPct = Math.round((Number.isFinite(f.mixVolume) ? f.mixVolume : 1.0) * 100);
+        const mixOff = Number.isFinite(f.mixOffsetSec) ? f.mixOffsetSec : 0;
+        const cutPct = typeof f.manualCutRatio === 'number' ? Math.round(f.manualCutRatio * 100) : 0;
+
+        row.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="text-xs font-extrabold text-amber-300">#${idx + 1}</span>
+              <span class="text-xs font-bold text-white truncate max-w-[180px]">${f.name}</span>
+              ${timeBadge}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              ${state.combineMode === 'concat' ? `<button type="button" data-final="${idx}" ${f.excluded ? 'disabled' : ''} class="px-2 py-0.5 rounded text-[10px] font-bold ${state.finalTrack === f ? 'bg-amber-500 text-slate-950' : 'bg-studio-800 text-amber-200'}">${state.finalTrack === f ? '★ ラスト指定中' : 'ラストに指定'}</button>` : ''}
+              <button type="button" data-toggle-ex="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">${f.excluded ? '戻す' : '外す'}</button>
+              <button type="button" data-move-up="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">↑</button>
+              <button type="button" data-move-down="${idx}" class="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] font-bold text-slate-200">↓</button>
+              <button type="button" data-del="${idx}" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-[10px] font-bold text-rose-200">削除</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+            <span>BPM: <strong class="text-amber-200">${bpmVal}</strong>（原曲 ${origBpmVal}） / 曲別アレンジ: <strong class="text-sky-300">${presetName}</strong></span>
+            ${state.combineMode === 'layer' ? `
+              <div class="flex items-center gap-2">
+                <label class="flex items-center gap-1">音量 <input type="number" data-mix-vol="${idx}" min="10" max="150" step="5" value="${mixVolPct}" class="w-12 bg-studio-900 border border-studio-700 rounded px-1 text-amber-300" />%</label>
+                <label class="flex items-center gap-1">ズレ <input type="number" data-mix-offset="${idx}" min="-30" max="30" step="0.1" value="${mixOff}" class="w-12 bg-studio-900 border border-studio-700 rounded px-1 text-amber-300" />秒</label>
+              </div>
+            ` : `
+              <div class="flex items-center gap-1">
+                <span>開始位置:</span>
+                <input type="range" data-cut-ratio="${idx}" min="0" max="100" step="1" value="${cutPct}" class="w-20 accent-amber-500" />
+                <button type="button" data-idx="${idx}" data-cut-quick="0" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[9px]">頭</button>
+                <button type="button" data-idx="${idx}" data-cut-quick="0.5" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[9px]">中盤</button>
+                <button type="button" data-idx="${idx}" data-cut-quick="0.75" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[9px]">後半</button>
+                <button type="button" data-idx="${idx}" data-cut-quick="auto" class="px-1.5 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[9px]">自動</button>
+              </div>
+            `}
+          </div>
+        `;
+
+        row.querySelector(`[data-final="${idx}"]`)?.addEventListener('click', () => {
+          state.finalTrack = state.finalTrack === f ? null : f;
+          rebuildCombinedNotes();
+          showToast(state.finalTrack ? '最後の曲を指定しました' : 'ラスト指定を解除しました');
+        });
+        row.querySelector(`[data-toggle-ex="${idx}"]`)?.addEventListener('click', () => {
+          state.loadedFiles[idx].excluded = !state.loadedFiles[idx].excluded;
+          rebuildCombinedNotes();
+        });
+        row.querySelector(`[data-move-up="${idx}"]`)?.addEventListener('click', () => {
+          if (idx <= 0) return;
+          const tmp = state.loadedFiles[idx - 1];
+          state.loadedFiles[idx - 1] = state.loadedFiles[idx];
+          state.loadedFiles[idx] = tmp;
+          rebuildCombinedNotes();
+        });
+        row.querySelector(`[data-move-down="${idx}"]`)?.addEventListener('click', () => {
+          if (idx >= state.loadedFiles.length - 1) return;
+          const tmp = state.loadedFiles[idx + 1];
+          state.loadedFiles[idx + 1] = state.loadedFiles[idx];
+          state.loadedFiles[idx] = tmp;
+          rebuildCombinedNotes();
+        });
+        row.querySelector(`[data-del="${idx}"]`)?.addEventListener('click', () => {
+          state.loadedFiles.splice(idx, 1);
+          rebuildCombinedNotes();
+        });
+
+        row.querySelectorAll('input[data-mix-vol]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.mixVol, 10);
+            state.loadedFiles[i].mixVolume = Math.max(0.1, Math.min(1.5, (parseFloat(inp.value) || 100) / 100));
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('input[data-mix-offset]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.mixOffset, 10);
+            state.loadedFiles[i].mixOffsetSec = parseFloat(inp.value) || 0;
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('input[data-cut-ratio]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const i = parseInt(inp.dataset.cutRatio, 10);
+            state.loadedFiles[i].manualCutRatio = (parseFloat(inp.value) || 0) / 100;
+            rebuildCombinedNotes();
+          });
+        });
+        row.querySelectorAll('button[data-cut-quick]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const i = parseInt(btn.dataset.idx, 10);
+            const v = btn.dataset.cutQuick;
+            state.loadedFiles[i].manualCutRatio = v === 'auto' ? undefined : parseFloat(v);
+            rebuildCombinedNotes();
+          });
+        });
+
+        el.medleyListContainer.appendChild(row);
+      });
+
+      if (el.medleyScheduleSummary) {
+        const trackSegs = (state.medleySegments || []).filter(s => s.kind === 'track');
+        if (trackSegs.length > 0 && state.combineMode === 'concat') {
+          const items = trackSegs.map((s, i) => {
+            const pSec = Math.max(0, (s.endSec || 0) - (s.startSec || 0));
+            return `#${i + 1} ${s.trackName}: ${formatPreciseTime(s.startSec)}〜${formatPreciseTime(s.endSec)}（${pSec.toFixed(1)}秒）`;
+          });
+          el.medleyScheduleSummary.textContent = `演奏区間（ラスト余韻込み総尺 ${formatPreciseTime(state.totalDuration)}）: ` + items.join(' / ');
+        } else {
+          el.medleyScheduleSummary.textContent = `総尺 ${formatPreciseTime(state.totalDuration)}（${active.length}曲）`;
+        }
+      }
+
+      renderInterludeEditor();
+    }
+
+    const INTERLUDE_STYLE_LABELS = {
+      resolve_arp: '解決アルペジオ',
+      sparkle_gliss: 'キラキラ分散',
+      bass_octave: '重低音オクターブ',
+      waltz_lilting: 'ワルツ3連',
+      soft_linger: '静かな余韻のみ',
+    };
+
+    function renderInterludeEditor() {
+      if (!el.medleyInterludeList) return;
+      const bridgeSegs = (state.medleySegments || []).filter(s => s.kind === 'bridge');
+      if (state.combineMode !== 'concat' || bridgeSegs.length === 0) {
+        el.medleyInterludeList.innerHTML = `<div class="text-slate-400">メドレー連結時に2曲以上あると、各曲間の間奏（秒数・パターン）を個別に変更できます。</div>`;
+        return;
+      }
+
+      el.medleyInterludeList.innerHTML = bridgeSegs.map((seg, i) => {
+        const bIdx = typeof seg.bridgeIndex === 'number' ? seg.bridgeIndex : i;
+        const curStyle = state.interludeStyles[bIdx] || seg.styleId || 'resolve_arp';
+        const noteNames = (seg.notes || []).map(n => midiToNoteName(n.midi)).join(' → ') || '余韻のみ';
+        const spanSec = Math.max(0, (seg.endSec || 0) - (seg.startSec || 0)).toFixed(1);
+        const moodBadge = seg.bridgeMood === 'buildup'
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">↗ 密度UP加速</span>'
+          : (seg.bridgeMood === 'cooldown'
+            ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">↘ 密度DOWN減衰</span>'
+            : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">→ スムーズ</span>');
+        const densityText = (Number.isFinite(seg.prevDensity) && Number.isFinite(seg.nextDensity))
+          ? `${seg.prevDensity.toFixed(1)}/s → ${seg.nextDensity.toFixed(1)}/s`
+          : '';
+
+        return `
+          <div class="p-2 rounded-lg bg-studio-900/90 border border-studio-800 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-1.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-bold text-amber-200 truncate">間奏#${i + 1}（${spanSec}秒）</span>
+                ${moodBadge}
+              </div>
+              <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">
+                ${formatPreciseTime(seg.startSec)} 〜 ${formatPreciseTime(seg.endSec)}
+              </span>
+            </div>
+            <div class="text-[10px] text-slate-400 truncate">${seg.fromTrack || ''} → ${seg.toTrack || ''} ${densityText ? `(${densityText})` : ''}</div>
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-[10px] text-emerald-300 font-mono truncate">♪ ${noteNames}</span>
+              <select data-interlude-style="${bIdx}" class="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[10px] text-slate-100">
+                ${Object.entries(INTERLUDE_STYLE_LABELS).map(([k, label]) =>
+                  `<option value="${k}" ${curStyle === k ? 'selected' : ''}>${label}</option>`
+                ).join('')}
+              </select>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      el.medleyInterludeList.querySelectorAll('select[data-interlude-style]').forEach(sel => {
+        sel.addEventListener('change', () => {
+          const bIdx = parseInt(sel.dataset.interludeStyle, 10);
+          state.interludeStyles[bIdx] = sel.value;
+          rebuildCombinedNotes();
+          showToast(`間奏#${bIdx + 1}を「${INTERLUDE_STYLE_LABELS[sel.value] || sel.value}」に変更しました`);
+        });
+      });
+    }
+
+    function renderAnalysis() {
+      if (!el.analysisMetrics || !el.analysisRecommendations) return;
+      const notes = state.originalNotes;
+      const dur = Math.max(1, state.duration);
+      const density = notes.length / dur;
+      let minM = 108, maxM = 21;
+      notes.forEach(n => {
+        if (n.midi < minM) minM = n.midi;
+        if (n.midi > maxM) maxM = n.midi;
+      });
+      el.analysisMetrics.innerHTML = `
+        <div class="p-2.5 rounded-xl bg-studio-950 border border-studio-800"><div class="text-[10px] text-slate-400">推定テンポ</div><div class="text-sm font-bold text-amber-300">${Math.round(state.baseBpm)} BPM</div></div>
+        <div class="p-2.5 rounded-xl bg-studio-950 border border-studio-800"><div class="text-[10px] text-slate-400">音密度</div><div class="text-sm font-bold text-sky-300">${density.toFixed(1)} nps</div></div>
+        <div class="p-2.5 rounded-xl bg-studio-950 border border-studio-800"><div class="text-[10px] text-slate-400">音域</div><div class="text-sm font-bold text-emerald-300">${notes.length ? `${midiToNoteName(minM)}-${midiToNoteName(maxM)}` : '-'}</div></div>
+        <div class="p-2.5 rounded-xl bg-studio-950 border border-studio-800"><div class="text-[10px] text-slate-400">総ノート数</div><div class="text-sm font-bold text-white">${notes.length.toLocaleString()}</div></div>`;
+
+      const startIdx = (state.analysisCycle * 7) % PRESET_LIST.length;
+      const picks = [];
+      for (let i = 0; i < 10; i++) {
+        picks.push(PRESET_LIST[(startIdx + i * 3) % PRESET_LIST.length]);
+      }
+
+      el.analysisRecommendations.innerHTML = picks.map((p, idx) => `
+        <button type="button" data-apply-rec="${p.id}" class="text-left p-2.5 rounded-xl bg-studio-950 hover:bg-studio-800 border border-studio-800 hover:border-sky-500/60 transition-all flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-sky-300 truncate">${idx + 1}. ${p.name}</div>
+            <div class="text-[10px] text-slate-400 truncate">${p.desc}</div>
+          </div>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 font-bold shrink-0">適用</span>
+        </button>`).join('');
+
+      el.analysisRecommendations.querySelectorAll('[data-apply-rec]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activePreset = btn.dataset.applyRec;
+          state.activePresetId = btn.dataset.applyRec;
+          buildPresetCards();
+          applyArrangement();
+          showToast('おすすめアレンジを適用しました');
+        });
+      });
+    }
+
+    function buildPresetCards() {
+      if (!el.presetGrid) return;
+      el.presetGrid.innerHTML = PRESET_LIST.map((preset) => {
+        const isActive = preset.id === state.activePreset;
+        return `
+          <button
+            type="button"
+            data-preset-id="${preset.id}"
+            class="preset-card text-left p-2.5 rounded-xl bg-studio-950/90 hover:bg-studio-800 border border-studio-800 hover:border-amber-400/60 transition-all ${isActive ? 'active' : ''}"
+          >
+            <div class="text-xs font-bold text-white truncate">${preset.name}</div>
+            <div class="text-[10px] text-slate-400 truncate mt-0.5">${preset.desc}</div>
+          </button>
+        `;
+      }).join('');
+
+      el.presetGrid.querySelectorAll('button[data-preset-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.presetId;
+          if (!id) return;
+          state.activePreset = id;
+          state.activePresetId = id;
+          buildPresetCards();
+          applyArrangement();
+          const found = PRESET_LIST.find((p) => p.id === id);
+          showToast(`アレンジ「${found ? found.name : id}」を適用しました`);
+        });
+      });
+    }
+
+    async function handleSingleMidiFile(file) {
+      if (!file || !/\.(mid|midi)$/i.test(file.name)) {
+        showToast('.mid または .midi ファイルを選択してください');
+        return;
+      }
+      try {
+        const parsed = await parseMidiFileToData(file);
+        state.loadedFiles = [parsed];
+        state.medleySegments = [];
+        finalizeLoadedNotes(parsed.notes, parsed.bpm, `MIDI: ${parsed.name}`);
+        renderMedleyAdvisor();
+        showToast(`「${parsed.name}」を読み込みました`);
+      } catch (err) {
+        console.error('Single MIDI load error:', err);
+        showToast('MIDIファイルの読み込みに失敗しました');
+      }
+    }
+
+    function bindDropZone(zone, onFiles) {
+      if (!zone || typeof onFiles !== 'function') return;
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        zone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          zone.classList.add('drop-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evtName) => {
+        zone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          zone.classList.remove('drop-active');
+        });
+      });
+      zone.addEventListener('drop', (e) => {
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) {
+          onFiles(files);
+        }
+      });
+    }
+
+    function loadDemoTwinkle() {
+      const seq = [
+        60,60,67,67,69,69,67, 65,65,64,64,62,62,60,
+        67,67,65,65,64,64,62, 67,67,65,65,64,64,62,
+        60,60,67,67,69,69,67, 65,65,64,64,62,62,60
+      ];
+      const notes = [];
+      let t = 0;
+      seq.forEach((m, i) => {
+        const isLong = (i % 7 === 6);
+        const dur = isLong ? 0.9 : 0.45;
+        notes.push({ midi: m, time: t, duration: dur * 0.95, velocity: 0.78 });
+        if (i % 2 === 0) notes.push({ midi: m - 12, time: t, duration: 0.85, velocity: 0.5 });
+        t += dur;
+      });
+      state.loadedFiles = [];
+      state.medleySegments = [];
+      finalizeLoadedNotes(notes, 118, 'デモ曲：きらきら星');
+      renderMedleyAdvisor();
+    }
+
+    function loadDemoCanon() {
+      const bass = [48, 43, 45, 40, 41, 36, 41, 43];
+      const mel = [76, 74, 72, 71, 69, 67, 69, 71];
+      const notes = [];
+      bass.forEach((b, i) => {
+        const t = i * 1.6;
+        notes.push({ midi: b, time: t, duration: 1.5, velocity: 0.65 });
+        notes.push({ midi: b + 12, time: t + 0.4, duration: 0.8, velocity: 0.45 });
+        notes.push({ midi: mel[i], time: t, duration: 1.4, velocity: 0.8 });
+        notes.push({ midi: mel[i] - 4, time: t + 0.8, duration: 0.7, velocity: 0.55 });
+      });
+      state.loadedFiles = [];
+      state.medleySegments = [];
+      finalizeLoadedNotes(notes, 96, 'デモ曲：カノン進行');
+      renderMedleyAdvisor();
+    }
+
+    function applyBrandIconsToTabAndHomeScreen() {
+      try {
+        const svgEl = document.getElementById('appIconSvg');
+        if (!svgEl) return;
+        const serializer = new XMLSerializer();
+        const svgString = serializer.serializeToString(svgEl);
+        const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 512;
+          canvas.height = 512;
+          const c = canvas.getContext('2d');
+          c.drawImage(img, 0, 0, 512, 512);
+          const pngUrl = canvas.toDataURL('image/png');
+
+          const fav = document.getElementById('faviconLink');
+          const appleIcon = document.getElementById('appleTouchIconLink');
+          if (fav) {
+            fav.type = 'image/png';
+            fav.href = pngUrl;
+          }
+          if (appleIcon) {
+            appleIcon.href = pngUrl;
+          }
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+      } catch (e) {
+        console.warn('Brand icon generation skipped:', e);
+      }
+    }
+
+    function switchTab(tab) {
+      const isP = tab === 'presets';
+      const isA = tab === 'analyze';
+      const isM = tab === 'medley';
+      const isT = tab === 'terms';
+      el.tabPresetsPanel.classList.toggle('hidden', !isP);
+      el.tabAnalyzePanel.classList.toggle('hidden', !isA);
+      el.tabMedleyPanel.classList.toggle('hidden', !isM);
+      el.tabTermsPanel?.classList.toggle('hidden', !isT);
+      el.tabPresetsBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isP ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}`;
+      el.tabAnalyzeBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isA ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}`;
+      el.tabMedleyBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isM ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}`;
+      if (el.tabTermsBtn) {
+        el.tabTermsBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${isT ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'}`;
+      }
+    }
+
+    async function handleAddMidiFiles(fileList) {
+      const files = Array.from(fileList || []).filter(f => /\.(mid|midi)$/i.test(f.name));
+      if (files.length === 0) return;
+      for (const f of files) {
+        try {
+          const parsed = await parseMidiFileToData(f);
+          state.loadedFiles.push(parsed);
+        } catch (e) {
+          console.warn('parse error', f.name, e);
+        }
+      }
+      rebuildCombinedNotes();
+      showToast(`${files.length}曲を追加しました`);
+    }
+
+    function initApp() {
+      cacheElements();
+      applyBrandIconsToTabAndHomeScreen();
+      buildKeyboard();
+      buildPresetCards();
+      loadDemoTwinkle();
+      renderMedleyAdvisor();
+
+      el.testSoundBtn.addEventListener('click', async () => {
+        await ensureAudioReady();
+        [60, 64, 67, 72].forEach((m, i) => {
+          const t = Tone.now() + i * 0.14;
+          playNote(m, 0.55, 0.8, t);
+          setTimeout(() => { highlightKey(m, 260); spawnSparkAtMidi(m, '#f59e0b'); }, i * 140);
+        });
+        showToast('テスト音（Cメジャー）を再生しました');
+      });
+
+      el.playBtn.addEventListener('click', startPlayback);
+      el.stopBtn.addEventListener('click', () => stopPlayback(false));
+      el.restartBtn.addEventListener('click', () => { stopPlayback(true); showToast('先頭に戻しました'); });
+      el.recordBtn?.addEventListener('click', toggleRecording);
+      el.seekBar.addEventListener('input', () => {
+        state.pauseOffset = parseFloat(el.seekBar.value);
+        state.currentTime = state.pauseOffset;
+        el.currentTimeLabel.textContent = formatTime(state.currentTime);
+        if (state.isPlaying) {
+          stopPlayback(false);
+          startPlayback();
+        } else {
+          drawPianoRoll();
+        }
+      });
+
+      el.demoTwinkleBtn.addEventListener('click', loadDemoTwinkle);
+      el.demoCanonBtn.addEventListener('click', loadDemoCanon);
+
+      el.tabPresetsBtn.addEventListener('click', () => switchTab('presets'));
+      el.tabAnalyzeBtn.addEventListener('click', () => { switchTab('analyze'); renderAnalysis(); });
+      el.tabMedleyBtn.addEventListener('click', () => { switchTab('medley'); renderMedleyAdvisor(); });
+      el.tabTermsBtn?.addEventListener('click', () => switchTab('terms'));
+      el.reanalyzeBtn.addEventListener('click', () => { state.analysisCycle++; renderAnalysis(); showToast('別の10案を提案しました'); });
+
+      el.singleDropZone.addEventListener('click', () => el.singleFileInput.click());
+      el.singleFileInput.addEventListener('change', e => handleSingleMidiFile(e.target.files[0]));
+      bindDropZone(el.singleDropZone, files => handleSingleMidiFile(files[0]));
+
+      el.addFilesBtn.addEventListener('click', e => { e.stopPropagation(); el.multiFileInput.click(); });
+      el.multiFileInput.addEventListener('change', e => handleAddMidiFiles(e.target.files));
+      bindDropZone(el.medleyDropZone, files => handleAddMidiFiles(files));
+      el.medleyTabDropZone.addEventListener('click', () => el.multiFileInput.click());
+      bindDropZone(el.medleyTabDropZone, files => handleAddMidiFiles(files));
+
+      el.combineModeSelect.addEventListener('change', e => { state.combineMode = e.target.value; rebuildCombinedNotes(); });
+      el.medleySmoothToggle.addEventListener('change', rebuildCombinedNotes);
+      el.medleyBridgeToggle.addEventListener('change', rebuildCombinedNotes);
+      el.medleyInterludeSecInput?.addEventListener('change', () => {
+        state.interludeDurationSec = Math.max(0.2, Math.min(16, parseFloat(el.medleyInterludeSecInput.value) || 3.0));
+        el.medleyInterludeSecInput.value = state.interludeDurationSec.toFixed(1);
+        rebuildCombinedNotes();
+      });
+      el.medleyPerTrackAutoPresetToggle.addEventListener('change', applyArrangement);
+      el.mixAutoKeySyncToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.mixAutoBpmSyncToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.mixSmartSeparateToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.preserveOriginalMixToggle?.addEventListener('change', rebuildCombinedNotes);
+      el.soloPlayableToggle?.addEventListener('change', applyArrangement);
+      el.medleyTimeFitToggle.addEventListener('change', rebuildCombinedNotes);
+      el.medleyTargetSecondsInput.addEventListener('change', () => {
+        if (el.medleyTimeFitToggle.checked) rebuildCombinedNotes();
+      });
+      el.clearQueueBtn.addEventListener('click', () => { state.loadedFiles = []; loadDemoTwinkle(); renderMedleyAdvisor(); });
+
+      el.aiSortMedleyBtn.addEventListener('click', () => {
+        if (state.loadedFiles.length < 2) return;
+        state.loadedFiles.sort((a, b) => {
+          const sa = (a.bpm || 120) + ((a.notes.length / Math.max(1, a.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0))) * 3);
+          const sb = (b.bpm || 120) + ((b.notes.length / Math.max(1, b.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0))) * 3);
+          return sa - sb;
+        });
+        state.loadedFiles.forEach((f, idx) => {
+          f.recommendedPresetId = recommendPresetForTrack(f, idx, state.moodSeed);
+        });
+        if (el.medleyPerTrackAutoPresetToggle) el.medleyPerTrackAutoPresetToggle.checked = true;
+        rebuildCombinedNotes();
+        showToast('AIおすすめ順に並び替え＆曲別おすすめアレンジを自動設定しました');
+      });
+
+      el.regenMedleyMoodBtn.addEventListener('click', () => {
+        if (state.loadedFiles.length === 0) return;
+        state.moodSeed++;
+        keepFinalTrackLast();
+        const oldOrder = state.loadedFiles.slice();
+        const movable = state.loadedFiles.filter(f => f !== state.finalTrack || state.combineMode !== 'concat');
+        for (let i = movable.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [movable[i], movable[j]] = [movable[j], movable[i]];
+        }
+        if (movable.length > 1 && movable.every((f, i) => f === oldOrder[i])) {
+          movable.push(movable.shift());
+        }
+        state.loadedFiles = movable.concat(state.combineMode === 'concat' && state.finalTrack ? [state.finalTrack] : []);
+        const tempoChoices = [0.82, 0.88, 0.94, 1.06, 1.14, 1.22];
+        state.loadedFiles.forEach((f, idx) => {
+          f.recommendedPresetId = recommendPresetForTrack(f, idx, state.moodSeed * 2 + idx);
+          const oldBpm = Math.round((f.bpm || 120) * (f.customTempoScale || 1));
+          const options = tempoChoices.filter(v => Math.round((f.bpm || 120) * v) !== oldBpm);
+          const scale = options[Math.floor(Math.random() * options.length)];
+          f.customTempoScale = scale;
+          f.adaptedBpm = Math.round((f.bpm || 120) * scale);
+        });
+        if (el.medleyPerTrackAutoPresetToggle) el.medleyPerTrackAutoPresetToggle.checked = true;
+        rebuildCombinedNotes();
+        showToast('曲順・BPM・アレンジを再生成しました（ラスト指定を保持）');
+      });
+
+      el.autoPresetAllMedleyBtn.addEventListener('click', () => {
+        if (state.loadedFiles.length === 0) return;
+        const salt = Math.floor(Math.random() * 5) + 1;
+        state.loadedFiles.forEach((f, idx) => {
+          f.recommendedPresetId = recommendPresetForTrack(f, idx, salt);
+        });
+        if (el.medleyPerTrackAutoPresetToggle) el.medleyPerTrackAutoPresetToggle.checked = true;
+        applyArrangement();
+        renderMedleyAdvisor();
+        showToast('各曲のおすすめアレンジを再提案しました');
+      });
+
+      el.autoAdaptParamsBtn.addEventListener('click', () => {
+        const notes = state.originalNotes || [];
+        const dur = Math.max(1, state.duration || 1);
+        const density = notes.length / dur;
+        const hum = density > 8 ? 10 : 25;
+        const bass = density < 4 ? 30 : 15;
+        const spark = density < 5 ? 25 : 10;
+        const rev = state.loadedFiles.length > 1 ? 35 : 25;
+
+        el.humanizeSlider.value = hum; el.humanizeVal.textContent = `${hum}%`;
+        el.bassBoostSlider.value = bass; el.bassBoostVal.textContent = `${bass}%`;
+        el.sparkleSlider.value = spark; el.sparkleVal.textContent = `${spark}%`;
+        el.reverbSlider.value = rev; el.reverbVal.textContent = `${rev}%`;
+        if (state.reverb) state.reverb.wet.value = rev / 100;
+        applyArrangement();
+        showToast('曲の特性に合わせてパラメーターを自動適応しました');
+      });
+
+      const sliders = [
+        ['transposeSlider', 'transposeVal', v => `${v > 0 ? '+' : ''}${v}`],
+        ['velocitySlider', 'velocityVal', v => `${Math.round(v * 100)}%`],
+        ['lengthSlider', 'lengthVal', v => `${parseFloat(v).toFixed(2)}x`],
+        ['humanizeSlider', 'humanizeVal', v => `${v}%`],
+        ['bassBoostSlider', 'bassBoostVal', v => `${v}%`],
+        ['sparkleSlider', 'sparkleVal', v => `${v}%`],
+      ];
+      const syncTempoControls = (val) => {
+        const safeVal = Math.max(0.05, parseFloat(val) || 1.0);
+        if (el.tempoSlider) {
+          if (safeVal > parseFloat(el.tempoSlider.max || 50)) {
+            el.tempoSlider.max = String(Math.ceil(safeVal * 1.5));
+          }
+          el.tempoSlider.value = String(safeVal);
+        }
+        if (el.tempoDirectInput) {
+          el.tempoDirectInput.value = String(safeVal);
+        }
+        if (el.tempoVal) {
+          el.tempoVal.textContent = `${safeVal.toFixed(2)}x`;
+        }
+      };
+      el.tempoSlider.addEventListener('input', e => {
+        syncTempoControls(e.target.value);
+        applyArrangement();
+      });
+      el.tempoDirectInput?.addEventListener('input', e => {
+        const parsed = parseFloat(e.target.value);
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        syncTempoControls(parsed);
+        applyArrangement();
+      });
+      document.querySelectorAll('button[data-tempo-quick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTempo = parseFloat(btn.dataset.tempoQuick);
+          if (!Number.isFinite(targetTempo) || targetTempo <= 0) return;
+          syncTempoControls(targetTempo);
+          applyArrangement();
+          showToast(`テンポ倍率を ${targetTempo.toFixed(2)}x に設定しました`);
+        });
+      });
+
+      sliders.forEach(([sid, vid, fmt]) => {
+        el[sid].addEventListener('input', e => {
+          el[vid].textContent = fmt(e.target.value);
+          applyArrangement();
+        });
+      });
+      el.reverbSlider.addEventListener('input', e => {
+        el.reverbVal.textContent = `${e.target.value}%`;
+        if (state.reverb) state.reverb.wet.value = e.target.value / 100;
+      });
+      el.volumeSlider.addEventListener('input', e => {
+        el.volumeVal.textContent = `${e.target.value}%`;
+        if (state.volume) state.volume.volume.value = (e.target.value / 100) * 30 - 30;
+      });
+      el.resetParamsBtn.addEventListener('click', () => {
+        syncTempoControls(1.0);
+        if (el.tempoSlider) el.tempoSlider.max = '50';
+        el.transposeSlider.value = 0; el.transposeVal.textContent = '0';
+        el.velocitySlider.value = 1.0; el.velocityVal.textContent = '100%';
+        el.lengthSlider.value = 1.0; el.lengthVal.textContent = '1.00x';
+        el.humanizeSlider.value = 0; el.humanizeVal.textContent = '0%';
+        el.bassBoostSlider.value = 0; el.bassBoostVal.textContent = '0%';
+        el.sparkleSlider.value = 0; el.sparkleVal.textContent = '0%';
+        el.reverbSlider.value = 25; el.reverbVal.textContent = '25%';
+        el.volumeSlider.value = 80; el.volumeVal.textContent = '80%';
+        applyArrangement();
+        showToast('パラメーターをリセットしました');
+      });
+
+      el.exportMidiBtn.addEventListener('click', () => {
+        if (state.arrangedNotes.length === 0) return;
+        const midi = new Midi();
+        const tr = midi.addTrack();
+        midi.header.setTempo(state.baseBpm);
+        state.arrangedNotes.forEach(n => {
+          tr.addNote({ midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity });
+        });
+        const blob = new Blob([midi.toArray()], { type: 'audio/midi' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `arranged-${state.activePreset}.mid`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('アレンジ済みMIDIを保存しました');
+      });
+
+      window.addEventListener('resize', drawPianoRoll);
+    }
+
+    window.addEventListener('load', initApp);
+  </script>
+</body>
+</html>
