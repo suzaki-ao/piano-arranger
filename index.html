@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#070b14" />
   <link id="faviconLink" rel="icon" type="image/png" />
   <link id="appleTouchIconLink" rel="apple-touch-icon" />
-  <title>ピアノアレンジャー v11 | OSS Grand Piano & 56 Arrangements</title>
+  <title>ピアノアレンジャー v11 | OSS Grand Piano & 64 Arrangements</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -202,7 +202,7 @@
         </div>
         <div>
           <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">ピアノアレンジャー</h1>
-          <p class="text-[11px] text-slate-400">88鍵フルピアノ / 56種アレンジ / 解析AI / メドレーAI構成</p>
+          <p class="text-[11px] text-slate-400">88鍵フルピアノ / 64種アレンジ / 解析AI / メドレーAI構成</p>
         </div>
       </div>
 
@@ -218,6 +218,7 @@
         </button>
       </div>
     </div>
+  <div id="globalNowPlaying" role="status" class="mx-auto max-w-7xl px-4 py-2 text-sm font-bold text-amber-200 bg-studio-900 border-b border-studio-800">♪ 再生待機中</div>
   </header>
 
   <main class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
@@ -289,7 +290,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 bg-studio-950 p-1 rounded-xl border border-studio-800">
             <button id="tabPresetsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition-all">
-              🎹 アレンジ一覧 (56種)
+              🎹 アレンジ一覧 (64種)
             </button>
             <button id="tabAnalyzeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition-all">
               🔍 解析アレンジ (最大10選)
@@ -304,7 +305,7 @@
           <span id="noteCountBadge" class="text-xs px-2.5 py-1 rounded-full bg-studio-950 border border-studio-800 text-sky-300 font-mono font-bold">0 ノート</span>
         </div>
 
-        <!-- タブ1：56種アレンジ -->
+        <!-- タブ1：64種アレンジ -->
         <div id="tabPresetsPanel" class="space-y-3">
           <div id="presetGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[300px] overflow-y-auto pr-1"></div>
         </div>
@@ -384,6 +385,18 @@
               </button>
             </div>
           </div>
+          <div class="rounded-xl bg-studio-950 border border-studio-800 p-3 flex flex-wrap items-center gap-2 text-xs">
+            <label for="tempoPlanSelect" class="font-bold text-amber-200">曲別BPM設計</label>
+            <select id="tempoPlanSelect" class="bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-slate-100">
+              <option value="natural">自然な範囲で提案</option>
+              <option value="slow">ゆったり</option>
+              <option value="drive">疾走感</option>
+              <option value="arc">曲順に沿って起伏</option>
+              <option value="original">原曲BPMに戻す</option>
+            </select>
+            <button id="applyTempoPlan" type="button" class="rounded-lg bg-sky-500 text-slate-950 font-bold px-3 py-1.5">BPM設計を適用</button>
+            <span class="text-slate-400">手動BPMを指定した曲は保持します。</span>
+          </div>
           <div id="medleyListContainer" class="space-y-2 max-h-[270px] overflow-y-auto pr-1"></div>
           <div id="medleyInterludePanel" class="space-y-2 bg-studio-950/85 border border-studio-800 rounded-xl p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -394,7 +407,14 @@
                 <span class="text-slate-400">秒/箇所</span>
               </div>
             </div>
-            <div id="medleyInterludeList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
+            <label class="flex flex-wrap items-center gap-2 text-xs text-slate-300">間奏テンポ
+            <select id="bridgeTempoMode" class="bg-studio-900 border border-studio-700 rounded px-2 py-1">
+              <option value="smooth">滑らかに加速・減速</option>
+              <option value="steady">中間BPMで一定</option>
+              <option value="direct">次曲BPMに合わせる</option>
+            </select>
+          </label>
+          <div id="medleyInterludeList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
               <div class="text-slate-400">メドレーに2曲以上あると、曲間の間奏がここに表示されます。</div>
             </div>
           </div>
@@ -525,6 +545,14 @@
     const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
 
     const PRESET_LIST = [
+      { id: 'adapt_spacious', name: '自動・広がる伴奏', desc: '間を空けた低音と開いた和音' },
+      { id: 'adapt_pulse', name: '自動・パルス伴奏', desc: '拍を刻む低音と裏拍の和音' },
+      { id: 'adapt_counter', name: '自動・分散対話', desc: '旋律の隙間に短い分散和音' },
+      { id: 'adapt_arpeggio', name: '自動・分散和音', desc: '調と音の余白に合わせた伴奏' },
+      { id: 'adapt_ligato', name: '自動・歌う伴奏', desc: '長い音を生かした穏やかな伴奏' },
+      { id: 'adapt_rhythm', name: '自動・リズム伴奏', desc: '発音位置に合わせた軽快な伴奏' },
+      { id: 'adapt_grand', name: '自動・厚い伴奏', desc: '低音と和音で力強さを補う' },
+      { id: 'adapt_clear', name: '自動・原曲重視', desc: '音の多いMIDIを生かして整理' },
       { id: 'original', name: 'オリジナル', desc: '原曲そのまま' },
       { id: 'solo_simple', name: 'ソロ・シンプル', desc: 'メロディ中心に整理' },
       { id: 'ballad_arp', name: 'バラード風', desc: '優しいアルペジオ伴奏' },
@@ -855,6 +883,18 @@
       const W = canvas.width;
       const H = canvas.height;
       ctx.clearRect(0, 0, W, H);
+      if (state.isRecording) {
+        const title = currentPerformanceTitle(state.currentTime)
+          .replace(/^♪\s*(演奏中:|ミックス:)?\s*/, '').replace(/^🎼\s*/, '');
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold ' + Math.min(64, Math.max(22, W / Math.max(12, title.length) * 1.5)) + 'px sans-serif';
+        ctx.fillText(title, W / 2, H / 2, W * 0.86);
+        ctx.restore();
+      }
 
       ctx.strokeStyle = 'rgba(255,255,255,0.04)';
       ctx.lineWidth = 1;
@@ -931,7 +971,7 @@
       };
     }
 
-    function transformNotesWithPreset(notesList, presetId, tempoMultiplier = 1.0, bounds = null) {
+    function transformNotesWithPreset(notesList, presetId, tempoMultiplier = 1.0, bounds = null, trackBpm = null) {
       const p = getParams();
       const preset = presetId || state.activePreset;
       const src = notesList || [];
@@ -957,6 +997,14 @@
           velocity: Math.max(0.1, Math.min(1, v)),
         });
       };
+
+      if (preset.startsWith('adapt_')) {
+        src.forEach(n => pushNote(n.midi + p.transpose, n.time, n.duration, n.velocity));
+        const sorted = src.slice().sort((a,b)=>a.time-b.time);
+        adaptiveBacking(sorted, preset, trackBpm || state.baseBpm).forEach(n =>
+          pushNote(n.midi + p.transpose, n.time, n.duration, n.velocity));
+        return out;
+      }
 
       for (let i = 0; i < src.length; i++) {
         const n = src[i];
@@ -1056,14 +1104,14 @@
             const segNotes = transformNotesWithPreset(seg.sourceNotes || [], presetId, 1.0, {
               startSec: seg.startSec,
               endSec: seg.endSec,
-            });
+            }, seg.trackBpm);
             combined.push(...segNotes);
           } else if (seg.kind === 'bridge' && Array.isArray(seg.notes)) {
             seg.notes.forEach(bn => {
               combined.push({
                 midi: Math.max(MIN_MIDI, Math.min(MAX_MIDI, bn.midi + p.transpose)),
-                time: bn.time,
-                duration: Math.max(0.06, bn.duration * p.lengthScale),
+                time: bn.time / p.tempo,
+                duration: Math.max(0.06, bn.duration / p.tempo * p.lengthScale),
                 velocity: Math.max(0.08, Math.min(1, bn.velocity * p.velocityScale)),
               });
             });
@@ -1145,6 +1193,54 @@
       }
       if (el.playBtn) el.playBtn.textContent = '▶ 再生';
       drawPianoRoll();
+      updateMedleyNowPlaying(state.currentTime);
+    }
+
+    function drawRecordingFrame(canvas) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height, header = 64, rollH = 340, keyH = H - header - rollH;
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#121b30';
+      ctx.fillRect(0, 0, W, header);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 26px sans-serif';
+      const title = currentPerformanceTitle(state.currentTime);
+      ctx.fillText(title, 22, 40, W - 190);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '18px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(formatPreciseTime(state.currentTime), W - 20, 40);
+      ctx.textAlign = 'left';
+      if (el.pianoRollCanvas) ctx.drawImage(el.pianoRollCanvas, 0, header, W, rollH);
+      const y = header + rollH;
+      const whites = [], blacks = [];
+      for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
+        if (isBlackKey(m)) blacks.push(m); else whites.push(m);
+      }
+      const kw = W / whites.length;
+      const active = new Set();
+      if (state.isPlaying) {
+        for (const n of state.arrangedNotes) {
+          if (n.time > state.currentTime) break;
+          if (n.time + n.duration >= state.currentTime) active.add(n.midi);
+        }
+      }
+      whites.forEach((m, i) => {
+        const x = i * kw;
+        ctx.fillStyle = active.has(m) ? '#f59e0b' : '#e2e8f0';
+        ctx.fillRect(x, y, kw - 1, keyH);
+        if (m % 12 === 0) {
+          ctx.fillStyle = '#334155';
+          ctx.font = '13px sans-serif';
+          ctx.fillText('C' + (Math.floor(m / 12) - 1), x + 1, H - 8);
+        }
+      });
+      blacks.forEach(m => {
+        const leftCount = whites.filter(w => w < m).length;
+        ctx.fillStyle = active.has(m) ? '#38bdf8' : '#101827';
+        ctx.fillRect(leftCount * kw - kw * 0.32, y, kw * 0.64, keyH * 0.64);
+      });
     }
 
     async function toggleRecording() {
@@ -1161,10 +1257,20 @@
 
       try {
         drawPianoRoll();
-        const canvasStream = canvas.captureStream(30);
+        const recordingCanvas = document.createElement('canvas');
+        recordingCanvas.width = 1600;
+        recordingCanvas.height = 560;
+        drawRecordingFrame(recordingCanvas);
+        const canvasStream = recordingCanvas.captureStream(30);
+        const renderRecording = () => {
+          if (!state.isRecording) return;
+          if (!state.isPlaying) drawPianoRoll();
+          drawRecordingFrame(recordingCanvas);
+          state.recordFrameId = requestAnimationFrame(renderRecording);
+        };
         const tracks = [...canvasStream.getVideoTracks()];
         if (state.recordDest && state.recordDest.stream) {
-          tracks.push(...state.recordDest.stream.getAudioTracks());
+          tracks.push(...state.recordDest.stream.getAudioTracks().map(t => t.clone()));
         }
         state.recordStream = new MediaStream(tracks);
         state.recordedChunks = [];
@@ -1199,6 +1305,7 @@
 
         state.mediaRecorder.start(200);
         state.isRecording = true;
+        state.recordFrameId = requestAnimationFrame(renderRecording);
         if (el.recordBtn) {
           el.recordBtn.textContent = '⏹ 録画停止';
           el.recordBtn.className = 'px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400 text-white text-xs font-extrabold shadow-lg shadow-rose-900/50 transition-all';
@@ -1214,6 +1321,7 @@
     function stopRecording() {
       if (!state.isRecording) return;
       state.isRecording = false;
+      cancelAnimationFrame(state.recordFrameId);
       try {
         if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
           state.mediaRecorder.stop();
@@ -1281,13 +1389,31 @@
       state.rafId = requestAnimationFrame(tick);
     }
 
+    function currentPerformanceTitle(curTime) {
+      const tempo = getParams().tempo;
+      const t = curTime * tempo;
+      const segments = state.medleySegments || [];
+      if (state.combineMode === 'concat' && segments.length) {
+        const seg = segments.find(s => t >= s.startSec && t < s.endSec);
+        if (seg?.kind === 'track') return '♪ 演奏中: ' + seg.trackName;
+        if (seg?.kind === 'bridge') return '🎼 間奏中: ' + seg.fromTrack + ' → ' + seg.toTrack;
+      }
+      if (state.combineMode === 'layer' && state.loadedFiles.length) {
+        return '♪ ミックス: ' + state.loadedFiles.filter(f => !f.excluded).map(f => f.name).join(' / ');
+      }
+      return '♪ ' + (el.currentTrackLabel?.textContent || '演奏');
+    }
+
     function updateMedleyNowPlaying(curTime) {
+      const global = document.getElementById('globalNowPlaying');
+      const title = currentPerformanceTitle(curTime);
+      if (global && global.textContent !== title) global.textContent = title;
       if (!el.medleyNowPlayingBanner || !el.medleyNowPlayingText || !el.medleyNowPlayingTime) return;
       if (state.combineMode !== 'concat' || !state.medleySegments || state.medleySegments.length === 0) {
         el.medleyNowPlayingBanner.classList.add('hidden');
         return;
       }
-      const seg = state.medleySegments.find(s => curTime >= (s.startSec || 0) && curTime <= (s.endSec || 0));
+      const seg = state.medleySegments.find(s => curTime * getParams().tempo >= (s.startSec || 0) && curTime * getParams().tempo < (s.endSec || 0));
       if (!seg) {
         el.medleyNowPlayingBanner.classList.add('hidden');
         return;
@@ -1335,8 +1461,14 @@
         });
       }
       notes.sort((a, b) => a.time - b.time);
+      const tempoMap = (midi.header.tempos || []).map(t => ({
+        time: typeof midi.header.ticksToSeconds === 'function'
+          ? midi.header.ticksToSeconds(t.ticks)
+          : t.ticks / (midi.header.ppq || 480) * 60 / (t.bpm || 120), bpm: t.bpm
+      })).filter(t => Number.isFinite(t.time) && t.bpm > 0).sort((a,b)=>a.time-b.time);
       const parsed = {
         name: file.name,
+        tempoMap,
         notes,
         bpm,
         adaptedBpm: bpm,
@@ -1350,20 +1482,150 @@
       return parsed;
     }
 
-    function recommendPresetForTrack(fileObj, index = 0, salt = 0) {
-      const notes = fileObj.notes || [];
-      const dur = Math.max(1, notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0));
-      const density = notes.length / dur;
-      const bpm = fileObj.bpm || 120;
-      const candidates = [];
-      if (bpm >= 145 || density >= 10) {
-        candidates.push('anime_epic', 'etude_fast', 'tremolo', 'octave_thick', 'grand_finale');
-      } else if (bpm <= 82 || density <= 2.5) {
-        candidates.push('ballad_arp', 'nocturne', 'lullaby', 'legato_dream', 'whisper');
-      } else {
-        candidates.push('major_bright', 'harmony_3rd', 'jazz_9th', 'broken_chord', 'city_pop');
+    const trackProfileCache = new WeakMap();
+
+    function analyzeTrack(file) {
+      const notes = file.notes || [];
+      if (trackProfileCache.has(notes)) return trackProfileCache.get(notes);
+      let end = 0, start = Infinity, velocity = 0, bass = 0, low = 128, high = 0;
+      const chroma = Array(12).fill(0), onsets = new Map();
+      const bpm = Math.max(30, Math.min(300, file.bpm || 120));
+      const beat = 60 / bpm;
+      let offbeat = 0;
+      notes.forEach(n => {
+        start = Math.min(start, n.time); end = Math.max(end, n.time + n.duration);
+        velocity += n.velocity ?? 0.7;
+        if (n.midi < 55) bass++;
+        low = Math.min(low, n.midi); high = Math.max(high, n.midi);
+        chroma[((n.midi % 12) + 12) % 12] += Math.min(2, n.duration) * (n.velocity ?? 0.7);
+        const key = Math.round(n.time / 0.035);
+        onsets.set(key, (onsets.get(key) || 0) + 1);
+      });
+      if (!Number.isFinite(start)) start = 0;
+      const duration = Math.max(1, end - start);
+      for (const key of onsets.keys()) {
+        const phase = ((key * 0.035 - start) / beat % 1 + 1) % 1;
+        if (phase > 0.25 && phase < 0.75) offbeat++;
       }
-      return candidates[(index + salt) % candidates.length];
+      // Compare pitch-class weights with major and minor tonal profiles.
+      const major = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+      const minor = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+      const mean = chroma.reduce((a,b)=>a+b,0)/12;
+      let best = -Infinity, root = 0, mode = 'major';
+      for (let r=0;r<12;r++) for (const [name, template] of [['major',major],['minor',minor]]) {
+        let score=0;
+        const tm=template.reduce((a,b)=>a+b,0)/12;
+        for (let k=0;k<12;k++) score += (chroma[(r+k)%12]-mean)*(template[k]-tm);
+        if (score>best) { best=score; root=r; mode=name; }
+      }
+      const profile = { bpm, duration, root, mode, chroma,
+        onsetRate: onsets.size / duration, polyphony: notes.length / Math.max(1,onsets.size),
+        bassRatio: bass / Math.max(1,notes.length), velocity: velocity / Math.max(1,notes.length),
+        range: notes.length ? high-low : 0, syncopation: offbeat / Math.max(1,onsets.size) };
+      trackProfileCache.set(notes, profile);
+      return profile;
+    }
+
+    function recommendPresetForTrack(fileObj, index = 0, salt = 0) {
+      const p = analyzeTrack(fileObj);
+      const scores = [
+        ['adapt_spacious', (p.velocity < 0.6 ? 3 : 0) + (p.range > 24 ? 2 : 0)],
+        ['adapt_pulse', (p.bpm >= 125 ? 3 : 0) + (p.syncopation < 0.3 ? 1 : 0)],
+        ['adapt_counter', (p.polyphony < 1.3 ? 2 : 0) + (p.syncopation > 0.45 ? 3 : 0)],
+        ['adapt_clear', (p.polyphony >= 2.2 ? 4 : 0) + (p.onsetRate >= 5 ? 3 : 0)],
+        ['adapt_ligato', (p.velocity < 0.66 ? 2 : 0) + (p.bpm < 95 ? 3 : 0) + (p.onsetRate < 2.5 ? 2 : 0)],
+        ['adapt_rhythm', (p.syncopation > 0.35 ? 4 : 0) + (p.bpm >= 105 ? 2 : 0)],
+        ['adapt_grand', (p.velocity > 0.76 ? 2 : 0) + (p.range > 28 ? 2 : 0) + (p.bpm >= 130 ? 2 : 0)],
+        ['adapt_arpeggio', 3 + (p.polyphony < 1.5 ? 2 : 0)]
+      ];
+      scores.sort((a,b)=>b[1]-a[1]);
+      // Regeneration can explore similarly suitable styles.
+      const near = scores.filter(x => x[1] >= scores[0][1] - 1);
+      return near[(Math.max(0, Math.floor(salt)) % near.length)][0];
+    }
+
+    function applyTempoPlan(plan) {
+      const tracks = state.loadedFiles.filter(f => !f.excluded);
+      tracks.forEach((f, i) => {
+        if (f.manualBpm && plan !== 'original') return;
+        const p = analyzeTrack(f), original = f.bpm || 120;
+        let factor = 1;
+        if (plan === 'natural') factor = 1 + Math.max(-0.08, Math.min(0.08, (3 - p.onsetRate) * 0.025));
+        if (plan === 'slow') factor = 0.86;
+        if (plan === 'drive') factor = 1.15;
+        if (plan === 'arc') {
+          const progress = tracks.length > 1 ? i / (tracks.length - 1) : 0.5;
+          factor = 0.88 + 0.26 * Math.sin(progress * Math.PI * 0.8);
+        }
+        if (plan === 'original') f.manualBpm = null;
+        f.adaptedBpm = Math.max(30, Math.min(300, Math.round(original * factor)));
+        f.customTempoScale = f.adaptedBpm / original;
+      });
+      rebuildCombinedNotes();
+    }
+
+    function adaptiveBacking(src, preset, bpm) {
+      if (!src.length) return [];
+      const profile = analyzeTrack({notes: src, bpm: bpm || 120});
+      const beat = 60 / profile.bpm;
+      const result = [];
+      const scale = profile.mode === 'minor' ? [0,2,3,5,7,8,10] : [0,2,4,5,7,9,11];
+      const allowed = scale.map(x=>(x+profile.root)%12);
+      const end = src.reduce((m,n)=>Math.max(m,n.time+n.duration),0);
+      const start = src.reduce((m,n)=>Math.min(m,n.time),Infinity);
+      let cursor = 0;
+      for (let t=start, step=0; t<end; t+=beat, step++) {
+        while (cursor < src.length && src[cursor].time < t-beat*0.55) cursor++;
+        const local=[];
+        for (let j=cursor;j<src.length && src[j].time<t+beat*1.45;j++) local.push(src[j]);
+        if (!local.length) continue;
+        const sounding=local.filter(n=>n.time<=t+beat*0.12 && n.time+n.duration>t);
+        const lowPresent=sounding.some(n=>n.midi<55);
+        const rich=sounding.length>=3 || profile.polyphony>=2.5;
+        if (preset==='adapt_clear' || rich) continue;
+        const weights=Array(12).fill(0);
+        local.forEach(n=>weights[n.midi%12] += Math.min(n.duration,beat)*(n.velocity??0.7)*(n.midi<60?1.5:1));
+        let root=profile.root, best=-Infinity;
+        for (const r of allowed) {
+          const third=(r+4)%12, minorThird=(r+3)%12;
+          const score=weights[r]+0.6*Math.max(weights[third],weights[minorThird])+0.7*weights[(r+7)%12]
+            + (r===profile.root?0.12:0);
+          if (score>best) {best=score;root=r;}
+        }
+        const third=weights[(root+3)%12]>weights[(root+4)%12]?3:4;
+        const bass=36+root, upper=48+root;
+        const add=(m,time,d,v)=>{if(time<end) result.push({midi:m,time,duration:Math.min(d,end-time),velocity:v});};
+        const v=Math.max(0.18,Math.min(0.48,profile.velocity*0.52));
+        if (preset==='adapt_spacious') {
+          if (step%4===0) {
+            if (!lowPresent) add(bass-12,t,beat*2.8,v*0.8);
+            [0,7,12+third].forEach(k=>add(upper+k,t+beat*0.12,beat*2.4,v*0.65));
+          }
+        } else if (preset==='adapt_pulse') {
+          if (!lowPresent) add(bass+(step%2 ? 7 : 0),t,beat*0.45,v);
+          [third,7].forEach(k=>add(upper+k,t+beat*0.5,beat*0.28,v*0.8));
+        } else if (preset==='adapt_counter') {
+          if (!lowPresent && step%2===0) add(bass,t,beat*1.2,v);
+          const pitch=upper+[7,third,0,third][step%4];
+          add(pitch,t+beat*0.48,beat*0.34,v*0.75);
+          if (step%2===1) add(upper+7,t+beat*0.78,beat*0.18,v*0.58);
+        } else if (preset==='adapt_ligato') {
+          if (step%2===0) {
+            if (!lowPresent) add(bass,t,beat*1.7,v);
+            [0,third,7].forEach(k=>add(upper+k,t+0.025,beat*1.6,v*0.72));
+          }
+        } else if (preset==='adapt_grand') {
+          if (!lowPresent && step%2===0) {add(bass,t,beat*1.5,v);add(bass+12,t,beat*1.3,v*0.8);}
+          [0,7,12].forEach(k=>add(upper+k,t+beat*0.02,beat*0.72,v*0.8));
+        } else if (preset==='adapt_rhythm') {
+          if (!lowPresent && step%2===0) add(bass,t,beat*0.7,v);
+          [third,7].forEach(k=>add(upper+k,t+beat*0.5,beat*0.34,v*0.8));
+        } else {
+          if (!lowPresent && step%2===0) add(bass,t,beat*1.5,v);
+          add(upper+[0,third,7,third][step%4],t+beat*0.25,beat*0.7,v*0.85);
+        }
+      }
+      return result;
     }
 
     function estimateTrackTonic(notes) {
@@ -1380,6 +1642,81 @@
       return 60 + bestPc;
     }
 
+    function bpmAtTime(track, seconds) {
+      let bpm = track.bpm || 120;
+      for (const event of track.tempoMap || []) {
+        if (event.time > seconds) break;
+        bpm = event.bpm;
+      }
+      return Math.max(30, Math.min(300, bpm * (track.customTempoScale || 1)));
+    }
+
+    // Fit a varying beat grid between the outgoing phrase and the next entry.
+    function alignBridge({ duration, fromBpm, toBpm, previous, next, prevEnd, nextStart, mode, generated }) {
+      generated = generated.filter(n => n.time >= 0 && n.time < duration - 0.015)
+        .map(n => ({ ...n, duration: Math.min(n.duration, duration - n.time) }))
+        .filter(n => n.duration >= 0.005);
+      const p0 = 60 / Math.max(30, Math.min(300, fromBpm));
+      const p1 = 60 / Math.max(30, Math.min(300, toBpm));
+      const last = previous.reduce((m,n)=>Math.max(m,n.time), -Infinity);
+      const first = next.reduce((m,n)=>Math.min(m,n.time), Infinity);
+      let offset = Number.isFinite(last) ? ((last - prevEnd) % p0 + p0) % p0 : 0;
+      if (offset > duration * 0.35 || duration < 2 * Math.min(p0,p1)) offset = 0;
+      let entryDelay = Number.isFinite(first) ? Math.max(0, first - nextStart) : 0;
+      if (entryDelay > p1 * 0.45) entryDelay = 0;
+      const span = duration + entryDelay - offset;
+      if (span <= 0.12) return { notes: generated, bpmStart: fromBpm, bpmEnd: toBpm, beats: 0 };
+      let startPeriod = p0, endPeriod = p1;
+      if (mode === 'direct') startPeriod = p1;
+      if (mode === 'steady') startPeriod = endPeriod = (p0 + p1) / 2;
+      // Avoid an extreme accelerando in a very short bridge.
+      const count = Math.max(1, Math.round(span / ((startPeriod + endPeriod) / 2)));
+      if (count < 3 && mode === 'smooth') {
+        return { notes: generated, bpmStart: fromBpm, bpmEnd: toBpm, beats: 0 };
+      }
+      const integral = u => mode === 'smooth'
+        ? startPeriod * u + (endPeriod - startPeriod) * (u*u*u - 0.5*u*u*u*u)
+        : startPeriod * u + (endPeriod - startPeriod) * u*u / 2;
+      const total = integral(1);
+      const grid = Array.from({length: count + 1}, (_,i) => offset + span * integral(i/count) / total);
+      // The generated phrase uses a uniform virtual clock of length duration.
+      // Warp note onsets and releases through the fitted beat grid.
+      const warp = t => {
+        const x = Math.max(0, Math.min(count, t / duration * count));
+        const i = Math.min(count-1, Math.floor(x));
+        return grid[i] + (grid[i+1] - grid[i]) * (x-i);
+      };
+      const notes = generated.map(n => {
+        const time = warp(n.time), end = Math.min(duration, warp(n.time + n.duration));
+        return {...n, time, duration: end - time};
+      }).filter(n => n.time < duration - 0.015 && n.duration >= 0.005);
+      const factor = span / (total * count);
+      return { notes, bpmStart: Math.round(60 / (startPeriod * factor)),
+        bpmEnd: Math.round(60 / (endPeriod * factor)), beats: count };
+    }
+
+    function analyzePhrase(notes, boundary, side) {
+      const span = 2.5;
+      const start = side === 'start' ? boundary : boundary - span;
+      const end = side === 'start' ? boundary + span : boundary;
+      const selected = (notes || []).filter(n => n.time >= start && n.time < end);
+      const times = new Set(selected.map(n => Math.round(n.time * 25)));
+      const groups = new Map();
+      selected.forEach(n => {
+        const k = Math.round(n.time * 25);
+        groups.set(k, (groups.get(k) || 0) + 1);
+      });
+      const onsetsPerSec = times.size / span;
+      const polyphony = selected.length / Math.max(1, times.size);
+      const velocity = selected.reduce((a, n) => a + (n.velocity || 0.7), 0) / Math.max(1, selected.length);
+      const pitches = selected.map(n => n.midi);
+      const range = pitches.length ? Math.max(...pitches) - Math.min(...pitches) : 0;
+      const energy = Math.min(1, 0.32 * Math.min(1, onsetsPerSec / 5)
+        + 0.24 * Math.min(1, polyphony / 4) + 0.32 * velocity
+        + 0.12 * Math.min(1, range / 36));
+      return { onsetsPerSec, polyphony, velocity, range, energy };
+    }
+
     // Estimate major/minor from weighted pitch classes for the transition chords.
     function interludeTonic(notes) {
       const pc = estimateTrackTonic(notes) % 12;
@@ -1390,7 +1727,7 @@
       return { root: 48 + pc, third: minor > major ? 3 : 4 };
     }
 
-    function createInterlude({ previous, next, duration, bpm, style, mood }) {
+    function createInterlude({ previous, next, duration, bpm, style, mood, profile = null, outgoing = null }) {
       const a = interludeTonic(previous), b = interludeTonic(next);
       const beat = 60 / bpm;
       const notes = [];
@@ -1410,28 +1747,33 @@
       }
       const beats = Math.max(2, Math.round(duration / beat));
       const step = duration / beats;
-      const subdivisions = style === 'sparkle_gliss' ? 2 : style === 'soft_linger' ? 0.5 : 1;
+      const subdivisions = style === 'sparkle_gliss' ? (profile?.onsetsPerSec > 5 ? 3 : 2) : 1;
       for (let i = 0; i < beats; i++) {
         const t = i * step, progress = i / Math.max(1, beats - 1);
         const phase = progress < 0.30 ? 'source' : progress < 0.72 ? 'dominant' : 'tonic';
         const root = phase === 'source' ? a.root : phase === 'dominant' ? b.root + 7 : b.root;
         const third = phase === 'source' ? a.third : phase === 'dominant' ? 4 : b.third;
         const chord = [0, third, 7, 12];
-        const swell = mood === 'cooldown' ? 1 - progress * 0.28 : 0.82 + progress * 0.24;
+        const from = outgoing?.energy ?? 0.5, to = profile?.energy ?? 0.5;
+        const smooth = progress * progress * (3 - 2 * progress);
+        const target = from + (to - from) * smooth;
+        const swell = Math.max(0.52, Math.min(1.28, 0.42 + target * 1.2));
         if (style === 'bass_octave') {
+          if (swell < 0.82 && i % 2 === 1) continue;
           if (i % 2 === 0) [root - 12, root].forEach(m => add(m, t, step * 1.65, 0.60 * swell));
-          [third, 7, 12].forEach(k => add(root + k, t + step * 0.25, step * 0.65, 0.49 * swell));
+          if (profile?.polyphony >= 3.5 && i % 2 === 1) add(root - 5, t, step * 0.72, 0.44 * swell);
+          (swell > 1.05 ? [third, 7, 12] : [third, 7]).forEach(k => add(root + k, t + step * 0.25, step * 0.65, 0.49 * swell));
         } else if (style === 'waltz_lilting') {
           if (i % 3 === 0) add(root - 12, t, step * 2.5, 0.52 * swell);
           else [third, 7, 12].forEach(k => add(root + k, t, step * 0.8, 0.43 * swell));
         } else if (style === 'soft_linger') {
-          if (i % 2 === 0) {
+          if (i % 2 === 0 || swell > 1.12) {
             add(root - 12, t, step * 1.9, 0.40 * swell);
-            chord.forEach(k => add(root + k, t + step * 0.12, step * 1.7, 0.34 * swell));
+            (swell > 0.95 ? chord : [0, third, 7]).forEach(k => add(root + k, t + step * 0.12, step * 1.7, 0.34 * swell));
           }
         } else {
           if (i % 2 === 0) add(root - 12, t, step * 1.65, 0.48 * swell);
-          const count = subdivisions;
+          const count = Math.max(1, Math.min(3, Math.round(subdivisions * swell)));
           for (let j = 0; j < count; j++) {
             const k = (i * count + j) % chord.length;
             const pitch = root + chord[k] + (style === 'sparkle_gliss' ? 12 : 0);
@@ -1442,7 +1784,7 @@
       // Clear arrival, held through the end of the transition.
       const arrival = duration - Math.min(step * 0.65, duration * 0.18);
       [b.root - 12, b.root, b.root + b.third, b.root + 7].forEach(m =>
-        add(m, arrival, duration - arrival, 0.48));
+        add(m, arrival, duration - arrival, 0.32 + (profile?.energy ?? 0.5) * 0.32));
       return notes;
     }
 
@@ -1775,11 +2117,12 @@
 
           if (isLastTrack) {
             const lastRoot = estimateTrackTonic(tr.notes);
+            const lastThird = interludeTonic(tr.notes).third;
             const cadenceStart = Math.max(segStartSec, finalSegEndSec - Math.min(1.25, actualPlayDur * 0.38));
             const cadenceNotes = [
               { midi: Math.max(MIN_MIDI, lastRoot - 12), time: cadenceStart, duration: 1.35, velocity: 0.30 },
               { midi: lastRoot, time: cadenceStart + 0.14, duration: 1.25, velocity: 0.35 },
-              { midi: Math.min(MAX_MIDI, lastRoot + 4), time: cadenceStart + 0.26, duration: 1.15, velocity: 0.28 },
+              { midi: Math.min(MAX_MIDI, lastRoot + lastThird), time: cadenceStart + 0.26, duration: 1.15, velocity: 0.28 },
               { midi: Math.min(MAX_MIDI, lastRoot + 7), time: cadenceStart + 0.38, duration: 1.10, velocity: 0.26 },
             ];
             cadenceNotes.forEach(cn => {
@@ -1794,6 +2137,9 @@
             trackName: tr.name,
             presetId: tr.recommendedPresetId || state.activePresetId,
             customTempoScale: tr.customTempoScale || 1.0,
+            trackBpm: (tr.bpm || 120) * (tr.customTempoScale || 1),
+            entryBpm: bpmAtTime(tr, cutStart / (tr.customTempoScale || 1)),
+            exitBpm: bpmAtTime(tr, Math.max(cutStart, cutEnd - 0.01) / (tr.customTempoScale || 1)),
             startSec: segStartSec,
             endSec: finalSegEndSec,
             cutStart,
@@ -1831,6 +2177,10 @@
               ? (nextTr.recommendedPresetId || tr.recommendedPresetId || state.activePreset)
               : state.activePreset;
             const autoStyleForPreset = (pid) => {
+              if (pid === 'adapt_ligato' || pid === 'adapt_clear') return 'soft_linger';
+              if (pid === 'adapt_rhythm') return 'resolve_arp';
+              if (pid === 'adapt_grand') return 'bass_octave';
+              if (pid === 'adapt_arpeggio') return 'resolve_arp';
               if (bridgeMood === 'buildup') return 'sparkle_gliss';
               if (bridgeMood === 'cooldown') return 'soft_linger';
               if (['music_box', 'crystal_drop', 'bell_chime', 'high_sparkle', 'harp_gliss', 'etude_fast', 'baroque', 'broken_chord'].includes(pid)) {
@@ -1849,18 +2199,6 @@
             };
             const styleId = state.interludeStyles[bIdx] || autoStyleForPreset(themePresetId);
 
-            if (bridge && effectiveGap >= 0.16) {
-              const bpm = Math.max(40, nextTr.adaptedBpm || nextTr.bpm || 120);
-              const generated = createInterlude({
-                previous: tr.notes, next: nextTr.notes, duration: effectiveGap,
-                bpm, style: styleId, mood: bridgeMood,
-              });
-              generated.forEach(n => {
-                const note = { ...n, time: bridgeStart + n.time };
-                bridgeNotes.push(note);
-                merged.push(note);
-              });
-            }
 
             state.medleySegments.push({
               kind: 'bridge',
@@ -1877,6 +2215,44 @@
             });
             cursor = bridgeEnd;
           }
+        });
+        // Analyze the actual selected excerpts after every cut point is known.
+        const segments = state.medleySegments;
+        segments.forEach((seg, i) => {
+          if (seg.kind !== 'bridge') return;
+          const prev = segments[i - 1], next = segments[i + 1];
+          if (!prev || !next) return;
+          const prevNotes = prev.sourceNotes || [], nextNotes = next.sourceNotes || [];
+          const outgoing = analyzePhrase(prevNotes, prev.endSec, 'end');
+          const incoming = analyzePhrase(nextNotes, next.startSec, 'start');
+          seg.analysis = { outgoing, incoming };
+          seg.prevDensity = outgoing.onsetsPerSec;
+          seg.nextDensity = incoming.onsetsPerSec;
+          const change = incoming.energy - outgoing.energy;
+          seg.bridgeMood = change > 0.16 ? 'buildup' : change < -0.16 ? 'cooldown' : 'steady';
+          const nextPreset = next.presetId || '';
+          const hasAdaptiveStyle = nextPreset.startsWith('adapt_') && Boolean(el.medleyPerTrackAutoPresetToggle?.checked);
+          if (!state.interludeStyles[seg.bridgeIndex] && !hasAdaptiveStyle) {
+            if (incoming.polyphony >= 2.7 && incoming.energy > 0.55) seg.styleId = 'bass_octave';
+            else if (change > 0.16 || incoming.onsetsPerSec > 4) seg.styleId = 'sparkle_gliss';
+            else if (change < -0.16 || incoming.onsetsPerSec < 1.2) seg.styleId = 'soft_linger';
+          }
+          const length = seg.endSec - seg.startSec;
+          if (!bridge || length < 0.16) return;
+          const bpm = Math.max(40, trackMeta[(seg.bridgeIndex + 1)]?.tr.adaptedBpm || trackMeta[(seg.bridgeIndex + 1)]?.tr.bpm || 120);
+          const generated = createInterlude({ previous: prevNotes.filter(n => n.time >= prev.endSec - 3), next: nextNotes.filter(n => n.time < next.startSec + 3),
+            duration: length, bpm, style: seg.styleId, mood: seg.bridgeMood, profile: incoming, outgoing });
+          const boost = Math.max(0.72, Math.min(1.22, 0.86 + incoming.energy * 0.28));
+          const mode = document.getElementById('bridgeTempoMode')?.value || 'smooth';
+          const aligned = alignBridge({ duration: length, fromBpm: prev.exitBpm || prev.trackBpm || bpm,
+            toBpm: next.entryBpm || next.trackBpm || bpm, previous: prevNotes, next: nextNotes,
+            prevEnd: prev.endSec, nextStart: next.startSec, mode, generated });
+          seg.tempoPlan = { start: aligned.bpmStart, end: aligned.bpmEnd, beats: aligned.beats };
+          aligned.notes.forEach(n => {
+            const note = { ...n, time: seg.startSec + n.time, velocity: Math.min(0.95, n.velocity * boost) };
+            seg.notes.push(note);
+            merged.push(note);
+          });
         });
         merged.sort((a, b) => a.time - b.time);
       }
@@ -1910,6 +2286,7 @@
         const presetName = presetObj ? presetObj.name : (f.recommendedPresetId || 'original');
         const bpmVal = Math.round(f.adaptedBpm || f.bpm || 120);
         const origBpmVal = Math.round(f.bpm || 120);
+        const profile = analyzeTrack(f);
         const timeBadge = seg
           ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30">⏱ ${formatPreciseTime(seg.startSec)} 〜 ${formatPreciseTime(seg.endSec)}（演奏時間 ${Math.max(0, seg.endSec - seg.startSec).toFixed(1)}秒）</span>`
           : '';
@@ -1932,6 +2309,18 @@
               <button type="button" data-del="${idx}" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-[10px] font-bold text-rose-200">削除</button>
             </div>
           </div>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+            <label class="flex items-center gap-1">伴奏
+              <select data-track-preset="${idx}" class="max-w-[200px] bg-studio-900 border border-studio-700 rounded px-1 py-0.5">
+                ${PRESET_LIST.map(p=>`<option value="${p.id}" ${p.id===f.recommendedPresetId ? 'selected' : ''}>${p.name}</option>`).join('')}
+              </select>
+            </label>
+            <label class="flex items-center gap-1">BPM
+              <input data-track-bpm="${idx}" type="number" min="30" max="300" step="1" value="${bpmVal}" class="w-16 bg-studio-900 border border-studio-700 rounded px-1 py-0.5">
+            </label>
+            <button data-bpm-reset="${idx}" type="button" class="rounded bg-studio-800 px-2 py-0.5">原曲BPM</button>
+          </div>
+          <div class="text-[10px] text-slate-400">推定 ${NOTE_NAMES[profile.root]}${profile.mode === 'minor' ? ' マイナー' : ' メジャー'} / 発音 ${profile.onsetRate.toFixed(1)}回/秒 / 同時音数 ${profile.polyphony.toFixed(1)} / 低音比率 ${Math.round(profile.bassRatio*100)}%</div>
           <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
             <span>BPM: <strong class="text-amber-200">${bpmVal}</strong>（原曲 ${origBpmVal}） / 曲別アレンジ: <strong class="text-sky-300">${presetName}</strong></span>
             ${state.combineMode === 'layer' ? `
@@ -1952,6 +2341,24 @@
           </div>
         `;
 
+        row.querySelector('[data-track-preset]')?.addEventListener('change', e => {
+          f.recommendedPresetId = e.target.value;
+          if (el.medleyPerTrackAutoPresetToggle) el.medleyPerTrackAutoPresetToggle.checked = true;
+          rebuildCombinedNotes();
+        });
+        row.querySelector('[data-track-bpm]')?.addEventListener('change', e => {
+          const value = Math.max(30, Math.min(300, Math.round(Number(e.target.value) || f.bpm || 120)));
+          f.manualBpm = value;
+          f.adaptedBpm = value;
+          f.customTempoScale = value / (f.bpm || 120);
+          rebuildCombinedNotes();
+        });
+        row.querySelector('[data-bpm-reset]')?.addEventListener('click', () => {
+          f.manualBpm = null;
+          f.adaptedBpm = f.bpm || 120;
+          f.customTempoScale = 1;
+          rebuildCombinedNotes();
+        });
         row.querySelector(`[data-final="${idx}"]`)?.addEventListener('click', () => {
           state.finalTrack = state.finalTrack === f ? null : f;
           rebuildCombinedNotes();
@@ -2070,7 +2477,9 @@
                 ${formatPreciseTime(seg.startSec)} 〜 ${formatPreciseTime(seg.endSec)}
               </span>
             </div>
+            <div class="text-[10px] text-sky-300">${seg.tempoPlan ? (seg.tempoPlan.beats ? 'BPM ' + seg.tempoPlan.start + ' → ' + seg.tempoPlan.end + ' / ' + seg.tempoPlan.beats + '拍' : '短い間奏・終止形を優先') : ''}</div>
             <div class="text-[10px] text-slate-400 truncate">${seg.fromTrack || ''} → ${seg.toTrack || ''} ${densityText ? `(${densityText})` : ''}</div>
+            <div class="text-[10px] text-slate-300">${seg.analysis ? '次曲冒頭  同時音数平均 ' + seg.analysis.incoming.polyphony.toFixed(1) + ' / 音域幅 ' + seg.analysis.incoming.range + '半音 / 強さ ' + Math.round(seg.analysis.incoming.velocity * 100) + '%' : ''}</div>
             <div class="flex items-center justify-between gap-1.5">
               <span class="text-[10px] text-emerald-300 font-mono truncate">♪ ${noteNames}</span>
               <select data-interlude-style="${bIdx}" class="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[10px] text-slate-100">
@@ -2174,6 +2583,9 @@
         const parsed = await parseMidiFileToData(file);
         state.loadedFiles = [parsed];
         state.medleySegments = [];
+        state.activePreset = parsed.recommendedPresetId;
+        state.activePresetId = parsed.recommendedPresetId;
+        buildPresetCards();
         finalizeLoadedNotes(parsed.notes, parsed.bpm, `MIDI: ${parsed.name}`);
         renderMedleyAdvisor();
         showToast(`「${parsed.name}」を読み込みました`);
@@ -2365,8 +2777,15 @@
       el.medleyTabDropZone.addEventListener('click', () => el.multiFileInput.click());
       bindDropZone(el.medleyTabDropZone, files => handleAddMidiFiles(files));
 
+      document.getElementById('applyTempoPlan')?.addEventListener('click', () => {
+        if (!state.loadedFiles.length) return;
+        applyTempoPlan(document.getElementById('tempoPlanSelect').value);
+        showToast('曲別BPMを更新しました');
+      });
+
       el.combineModeSelect.addEventListener('change', e => { state.combineMode = e.target.value; rebuildCombinedNotes(); });
       el.medleySmoothToggle.addEventListener('change', rebuildCombinedNotes);
+      document.getElementById('bridgeTempoMode')?.addEventListener('change', rebuildCombinedNotes);
       el.medleyBridgeToggle.addEventListener('change', rebuildCombinedNotes);
       el.medleyInterludeSecInput?.addEventListener('change', () => {
         state.interludeDurationSec = Math.max(0.2, Math.min(16, parseFloat(el.medleyInterludeSecInput.value) || 3.0));
@@ -2417,6 +2836,7 @@
         const tempoChoices = [0.82, 0.88, 0.94, 1.06, 1.14, 1.22];
         state.loadedFiles.forEach((f, idx) => {
           f.recommendedPresetId = recommendPresetForTrack(f, idx, state.moodSeed * 2 + idx);
+          if (f.manualBpm) return;
           const oldBpm = Math.round((f.bpm || 120) * (f.customTempoScale || 1));
           const options = tempoChoices.filter(v => Math.round((f.bpm || 120) * v) !== oldBpm);
           const scale = options[Math.floor(Math.random() * options.length)];
